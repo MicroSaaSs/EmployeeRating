@@ -8,10 +8,11 @@ import { PilotOperationsService } from "./pilot/operations.service";
 import { PilotService } from "./pilot/pilot.service";
 import { ColleagueDraftsService } from "./pilot/colleague-drafts.service";
 import { ColleagueProfilesService } from "./pilot/colleague-profiles.service";
+import { SupportController } from "./support.controller";
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, AuthModule],
-  controllers: [AppController, PilotController],
+  controllers: [AppController, PilotController, SupportController],
   providers: [PilotService, PilotOperationsService, ColleagueDraftsService, ColleagueProfilesService],
 })
 export class AppModule {}

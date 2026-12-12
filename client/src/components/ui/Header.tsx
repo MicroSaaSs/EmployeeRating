@@ -1,20 +1,24 @@
 import { useState } from "react";
-import { Link, NavLink } from "react-router-dom";
-import { Users } from "lucide-react";
+import { Link, NavLink, useLocation } from "react-router-dom";
+import { BriefcaseBusiness, LayoutDashboard, LifeBuoy, LogOut, Settings, ShieldCheck, Star, UsersRound } from "lucide-react";
 import { useAuth } from "../../providers/AuthProvider";
 import { message } from "../../utils/api";
+import { Avatar, Brand } from "./Workspace";
 
 const links = [
-  ["/dashboard-home", "Dashboard"],
-  ["/work-history", "Work history"],
-  ["/professional-search-discovery", "Colleagues"],
-  ["/my-ratings-dashboard", "My ratings"],
+  { to: "/dashboard-home", name: "Dashboard", icon: LayoutDashboard },
+  { to: "/work-history", name: "Work history", icon: BriefcaseBusiness },
+  { to: "/professional-search-discovery", name: "Colleagues", icon: UsersRound },
+  { to: "/my-ratings-dashboard", name: "My ratings", icon: Star },
 ];
 
 export default function Header() {
   const { session, logout } = useAuth();
+  const { pathname } = useLocation();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const accountName = session?.user.name ?? "";
+  const isColleaguePage = pathname.startsWith("/professionals/") || pathname === "/colleague-drafts";
 
   async function signOut() {
     setError("");
@@ -27,22 +31,30 @@ export default function Header() {
     }
   }
 
-  return (
-    <header className="bg-white border-b border-border">
-      <div className="max-w-6xl mx-auto px-5 py-4 flex flex-wrap gap-x-6 gap-y-3 items-center">
-        <Link to="/dashboard-home" className="flex gap-2 items-center font-semibold text-primary"><Users aria-hidden="true" size={19} /> E-ProRate</Link>
-        <nav aria-label="Main" className="order-last sm:order-none w-full sm:flex-1 flex flex-wrap gap-1">
-          {[...links, ...(session?.user.role === "operator"
-            ? [["/moderation", "Moderation"], ["/administration", "Administration"]]
-            : [])].map(([path, label]) =>
-            <NavLink key={path} to={path} className={({ isActive }) =>
-              "px-2.5 py-1.5 rounded-md text-sm " + (isActive ? "bg-primary-50 text-primary font-semibold" : "text-slate-600 hover:bg-slate-50")
-            }>{label}</NavLink>,
-          )}
-        </nav>
-        <button className="pilot-button-secondary ml-auto" onClick={signOut} disabled={pending}>Sign out</button>
-      </div>
-      {error && <p className="max-w-6xl mx-auto px-5 pb-3 text-red-800" role="alert">{error}</p>}
-    </header>
-  );
+  return <header className="workspace-sidebar">
+    <div className="workspace-identity"><Brand /></div>
+    <nav aria-label="Main navigation" className="workspace-navigation">
+      {links.map(({ to, name, icon: Icon }) => {
+        const label = <><Icon size={19} aria-hidden="true" /><span>{name}</span></>;
+        return name === "Colleagues" && isColleaguePage
+          ? <Link key={to} to={to} className="workspace-nav-link" aria-current="location">{label}</Link>
+          : <NavLink key={to} to={to} className="workspace-nav-link">{label}</NavLink>;
+      })}
+    </nav>
+    <nav aria-label="Support and administration" className="workspace-utilities">
+      {session?.user.role === "operator" && <>
+        <NavLink to="/moderation" className="workspace-nav-link"><ShieldCheck size={18} aria-hidden="true" /><span>Moderation</span></NavLink>
+        <NavLink to="/administration" className="workspace-nav-link"><Settings size={18} aria-hidden="true" /><span>Administration</span></NavLink>
+      </>}
+      <NavLink to="/support" className="workspace-nav-link"><LifeBuoy size={18} aria-hidden="true" /><span>Support</span></NavLink>
+    </nav>
+    <div className="workspace-account">
+      <Avatar name={accountName} photoUrl={session?.user.avatarUrl} />
+      <span className="workspace-account-name">{accountName}</span>
+      <button type="button" className="workspace-signout" title="Sign out" aria-label="Sign out" onClick={signOut} disabled={pending}>
+        <LogOut size={18} aria-hidden="true" />
+      </button>
+    </div>
+    {error && <p className="workspace-sidebar-error text-sm" role="alert">{error}</p>}
+  </header>;
 }

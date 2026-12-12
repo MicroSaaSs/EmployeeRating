@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { message, request, send } from "../utils/api";
 
-type Session = { user: { id: string; name: string; role: "participant" | "operator" } };
+type Session = { user: { id: string; name: string; role: "participant" | "operator"; avatarUrl?: string } };
 
 type AuthContextValue = {
   session: Session | null;

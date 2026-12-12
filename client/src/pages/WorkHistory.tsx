@@ -1,8 +1,9 @@
 import { useRef, useState, type FormEvent } from "react";
-import { ChevronDown, FileUp, Pencil, Plus, Trash2 } from "lucide-react";
+import { BriefcaseBusiness, ChevronDown, FileUp, Link2, LockKeyhole, Pencil, Plus, Trash2 } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import { message, send, useResource, type WorkEntry } from "../utils/api";
 import { linkedInPosition, parseLinkedInPositions, type LinkedInPosition } from "../utils/linkedinPositions";
+import { EmptyState, PageHeading } from "../components/ui/Workspace";
 import type { LinkedInTabProfile } from "../components/LinkedInTabImport";
 import { ImportReview, ImportSource, WorkFields, matchesSavedRole, maxImportRoles, workDates, workFieldsIssue,
   type EntryFields, type ImportMode } from "./work-history/WorkHistoryImport";
@@ -76,6 +77,7 @@ export default function WorkHistory() {
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
   const companyField = useRef<HTMLInputElement>(null);
+  const importButton = useRef<HTMLButtonElement>(null);
   const today = new Date().toISOString().slice(0, 10);
   const saved = work.data?.history ?? [];
   const selected = new Set(positions.filter(role =>
@@ -158,6 +160,7 @@ export default function WorkHistory() {
     const issue = workFieldsIssue(entry, today);
     if (issue) {
       setError(issue);
+      focusSection("work-history-error");
       return;
     }
     void change(async () => {
@@ -189,26 +192,24 @@ export default function WorkHistory() {
   }
 
   return <main className="pilot-main">
-    <div className="flex flex-wrap items-end justify-between gap-x-7 gap-y-4">
-      <div>
-        <h1 className="pilot-title">My work history</h1>
-        <p className="mt-2 max-w-xl text-slate-600">Your private work history helps E-ProRate find colleagues you worked with.</p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className="pilot-button" disabled={pending || reading || !work.data} aria-expanded={importOpen} onClick={openImport}>
+    <PageHeading title="Work history" description="Add the roles you want to use to find people you worked with."
+      actions={<>
+        <button type="button" className="pilot-button-secondary" disabled={pending || reading || !work.data} aria-expanded={editorOpen} onClick={() => openEditor()}>
+          <Plus size={17} aria-hidden="true" /> Add a role
+        </button>
+        <button ref={importButton} type="button" className="pilot-button" disabled={pending || reading || !work.data} aria-expanded={importOpen} onClick={openImport}>
           <FileUp size={17} aria-hidden="true" /> Import from LinkedIn
         </button>
-        <button type="button" className="pilot-button-secondary" disabled={pending || reading || !work.data} aria-expanded={editorOpen} onClick={() => openEditor()}>
-          <Plus size={17} aria-hidden="true" /> Add role
-        </button>
-      </div>
-    </div>
-    {(error || work.error) && <p id="work-history-error" tabIndex={-1} className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{error || work.error}</p>}
-    {notice && <p className="mt-4 rounded-lg bg-green-50 p-3 text-sm font-medium text-success-800" role="status">{notice}</p>}
-    <div className="mt-6 space-y-4">
+      </>} />
+    {(error || work.error) && <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+      <p id="work-history-error" tabIndex={-1} role="alert">{error || work.error}</p>
+      {work.error && <button type="button" className="pilot-button-secondary" onClick={work.refresh}>Try again</button>}
+    </div>}
+    {notice && <p className="mb-4 rounded-lg bg-green-50 p-3 text-sm font-medium text-success-800" role="status">{notice}</p>}
+    <div className="space-y-4">
       {importOpen && <ImportSource mode={mode} profileUrl={profileUrl ?? work.data?.linkedinProfileUrl ?? ""}
         reading={reading} disabled={pending || !work.data} error={importError} onMode={next => { setMode(next); setImportError(""); }}
-        onClose={() => setImportOpen(false)} onUrl={setProfileUrl} onFile={file => void readPositions(file)} onProfile={acceptLinkedInProfile} />}
+        onClose={() => { setImportOpen(false); importButton.current?.focus(); }} onUrl={setProfileUrl} onFile={file => void readPositions(file)} onProfile={acceptLinkedInProfile} />}
       {positions.length > 0 && <ImportReview positions={positions} selected={selected} saved={saved} source={source} today={today}
         pending={pending || reading || !work.data} onSelect={(id, checked) => setSelection(current => new Map(current).set(id, checked))}
         onSelectReady={() => setSelection(new Map())} onClearSelection={() => setSelection(new Map(positions.map(role => [role.id, false])))}
@@ -224,45 +225,60 @@ export default function WorkHistory() {
           </div>
         </fieldset>
       </form>}
-      <section className="pilot-card scroll-mt-5" id="saved-work-entries" aria-labelledby="saved-work-heading">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="saved-work-heading" className="text-xl font-semibold" tabIndex={-1}>Saved roles</h2>
-          {work.data && saved.length > 0 && <span className="rounded-full bg-primary-50 px-2.5 py-1 text-xs font-medium text-primary">{saved.length} {saved.length === 1 ? "role" : "roles"}</span>}
-        </div>
-        {!work.data && !work.error && <p className="mt-3 text-sm text-slate-600" role="status">Loading work history…</p>}
-        {work.data && !saved.length && <div className="mt-4 rounded-xl border border-dashed border-border bg-slate-50 p-5 sm:p-6">
-          <p className="font-semibold text-primary">No roles saved yet</p>
-          <p className="mt-1 text-sm text-slate-600">Import your LinkedIn experience or add a role by hand to get started.</p>
-        </div>}
-        <ul className="mt-2 divide-y divide-border">
-          {saved.map(item => <li key={item.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-4 last:pb-0">
-            <div className="min-w-0 break-words">
-              <div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-primary">{item.title}</p>
-                {!item.end && <span className="rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium text-success-800">Current</span>}</div>
-              <p className="mt-0.5 text-sm">{item.company}</p>
-              <p className="mt-0.5 text-xs text-slate-600">{workDates(item.start, item.end)}</p>
-            </div>
-            <div className="flex shrink-0 gap-2">
-              <button type="button" className="pilot-button-secondary" aria-label={`Edit ${item.title} at ${item.company}`} disabled={pending || reading} onClick={() => openEditor(item)}><Pencil size={14} aria-hidden="true" /> Edit</button>
-              <button type="button" className="pilot-button-secondary" aria-label={`Remove ${item.title} at ${item.company}`} disabled={pending || reading} onClick={() => {
-                if (!window.confirm("Remove this work history role?")) return;
-                void change(async () => {
-                  await send("/work-history/" + item.id, "DELETE");
-                  if (editing === item.id) resetEntry();
-                  return "Role removed.";
-                });
-              }}><Trash2 size={14} aria-hidden="true" /> Remove</button>
-            </div>
-          </li>)}
-        </ul>
-      </section>
-      <details id="directory-visibility" className="pilot-card group scroll-mt-5" open={hash === "#directory-visibility" || undefined}>
-        <summary className="flex cursor-pointer list-none items-start justify-between gap-3 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
-          <span><span className="block text-base font-semibold">LinkedIn profile link</span><span className="mt-1 block text-sm text-slate-600">Optional · Helps colleagues search by profile link</span></span>
-          <ChevronDown size={20} className="shrink-0 text-primary group-open:rotate-180" aria-hidden="true" />
-        </summary>
-        {work.data && <LinkedInProfileField savedUrl={work.data.linkedinProfileUrl} disabled={pending || reading} onSaved={work.refresh} />}
-      </details>
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
+        <section className="pilot-card scroll-mt-5" id="saved-work-entries" aria-labelledby="saved-work-heading">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="saved-work-heading" className="text-xl font-semibold" tabIndex={-1}>Saved roles</h2>
+            {work.data && saved.length > 0 && <span className="rounded-full bg-primary-50 px-2.5 py-1 text-xs font-medium text-primary">{saved.length} {saved.length === 1 ? "role" : "roles"}</span>}
+          </div>
+          {!work.data && !work.error && <p className="mt-3 text-sm text-slate-600" role="status">Loading work history…</p>}
+          {work.data && !saved.length && <EmptyState icon={BriefcaseBusiness} title="No roles saved yet"
+            description="Import your LinkedIn experience or enter your first role manually." />}
+          <ul className="work-role-list mt-2 divide-y divide-border">
+            {saved.map(item => <li key={item.id} className="work-role py-4 last:pb-0">
+              <span className="workspace-icon"><BriefcaseBusiness size={18} aria-hidden="true" /></span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                  <h3 className="min-w-0 break-words font-semibold leading-snug">{item.title}</h3>
+                  {!item.end && <span className="workspace-tag" data-tone="positive">Current</span>}
+                </div>
+                <p className="mt-1 break-words text-sm font-medium">{item.company}</p>
+                <p className="mt-1 text-sm tabular-nums text-slate-600">{workDates(item.start, item.end)}</p>
+              </div>
+              <div className="work-role-actions">
+                <button type="button" className="pilot-button-quiet" aria-label={`Edit ${item.title} at ${item.company}`}
+                  disabled={pending || reading} onClick={() => openEditor(item)}><Pencil size={16} aria-hidden="true" /> Edit</button>
+                <button type="button" className="pilot-button-quiet text-slate-600 hover:bg-red-50 hover:text-red-800"
+                  aria-label={`Remove ${item.title} at ${item.company}`} disabled={pending || reading} onClick={() => {
+                    if (!window.confirm("Remove this work history role?")) return;
+                    void change(async () => {
+                      await send("/work-history/" + item.id, "DELETE");
+                      if (editing === item.id) resetEntry();
+                      return "Role removed.";
+                    });
+                  }}><Trash2 size={16} aria-hidden="true" /> Remove</button>
+              </div>
+            </li>)}
+          </ul>
+        </section>
+        <aside className="grid gap-3" aria-label="Work history settings">
+          <div className="flex gap-3 rounded-2xl border border-primary-100 bg-primary-50 p-4">
+            <LockKeyhole size={18} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+            <div><h2 className="text-sm font-semibold">Your work history is private</h2>
+              <p className="mt-1 text-sm text-slate-600">We use your saved companies and dates to check overlaps with colleagues.</p></div>
+          </div>
+          <details id="directory-visibility" className="pilot-card group scroll-mt-5 !p-4" open={hash === "#directory-visibility" || undefined}>
+            <summary className="flex cursor-pointer list-none items-start justify-between gap-3 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+              <span className="flex min-w-0 gap-2"><Link2 size={18} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+                <span><span className="block text-sm font-semibold">LinkedIn profile link</span>
+                  <span className="mt-1 block text-sm text-slate-600">{work.data?.linkedinProfileUrl ? "Link saved" : "Optional"}</span></span>
+              </span>
+              <ChevronDown size={20} className="shrink-0 text-primary group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            {work.data && <LinkedInProfileField savedUrl={work.data.linkedinProfileUrl} disabled={pending || reading} onSaved={work.refresh} />}
+          </details>
+        </aside>
+      </div>
     </div>
   </main>;
 }

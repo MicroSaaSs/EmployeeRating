@@ -14,6 +14,7 @@ export interface SessionUser {
   id: string;
   name: string;
   role: "participant" | "operator";
+  avatarUrl?: string;
 }
 
 export class AccountSuspendedException extends ForbiddenException {
@@ -80,10 +81,12 @@ export class AuthService {
       let userId = existing?.id;
       if (!userId) {
         const created = await client.query<{ id: string }>(
-          "INSERT INTO users (issuer, subject, name, role) VALUES ($1, $2, $3, $4) RETURNING id",
-          [identity.issuer, identity.subject, identity.name, invitation?.role ?? "participant"],
+          "INSERT INTO users (issuer, subject, name, role, avatar_url) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+          [identity.issuer, identity.subject, identity.name, invitation?.role ?? "participant", identity.avatarUrl],
         );
         userId = created.rows[0].id;
+      } else {
+        await client.query("UPDATE users SET avatar_url = $2 WHERE id = $1 AND avatar_url IS DISTINCT FROM $2", [userId, identity.avatarUrl]);
       }
       if (invitation) {
         await client.query("UPDATE invites SET redeemed_at = now(), redeemed_by = $2 WHERE id = $1", [invitation.id, userId]);
@@ -106,11 +109,14 @@ export class AuthService {
   async sessionUser(req: Request): Promise<SessionUser | undefined> {
     const session = req.cookies?.sid;
     if (!isToken(session)) return undefined;
-    const { rows } = await this.db.pool.query<SessionUser>(
-      `SELECT u.id, u.name, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+    const { rows } = await this.db.pool.query<Pick<SessionUser, "id" | "name" | "role"> & { avatarUrl: string | null }>(
+      `SELECT u.id, u.name, u.role, u.avatar_url AS "avatarUrl" FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.digest = $1 AND s.expires_at > now() AND u.suspended_at IS NULL`, [digest(session)],
     );
-    return rows[0];
+    const user = rows[0];
+    if (!user) return undefined;
+    const { avatarUrl, ...account } = user;
+    return avatarUrl ? { ...account, avatarUrl } : account;
   }
 
   async requireUser(req: Request): Promise<SessionUser> {

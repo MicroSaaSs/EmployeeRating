@@ -11,6 +11,16 @@ export interface MemberIdentity {
   issuer: string;
   subject: string;
   name: string;
+  avatarUrl: string | null;
+}
+
+function linkedInAvatarUrl(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 2048) return null;
+
+  const url = URL.parse(value);
+  if (!url || url.protocol !== "https:" || url.port || url.username || url.password) return null;
+  if (!url.hostname.endsWith(".licdn.com") && !url.hostname.endsWith(".licdn-ei.com")) return null;
+  return url.href;
 }
 
 @Injectable()
@@ -49,7 +59,7 @@ export class LinkedInService {
       this.logger.warn(`LinkedIn token endpoint returned HTTP ${response.status}`);
       throw new Error("LinkedIn token exchange failed");
     }
-    const { id_token } = await response.json() as { id_token?: unknown };
+    const { id_token, access_token } = await response.json() as { id_token?: unknown; access_token?: unknown };
     if (typeof id_token !== "string") throw new Error("LinkedIn did not return an ID token");
 
     const { payload } = await jwtVerify(id_token, keys, {
@@ -68,6 +78,23 @@ export class LinkedInService {
       throw new Error("LinkedIn token did not match this sign-in");
     }
     const name = typeof payload.name === "string" && payload.name.trim() ? payload.name.trim() : "E-ProRate member";
-    return { issuer, subject: payload.sub, name: name.slice(0, 150) };
+    const avatarUrl = linkedInAvatarUrl(payload.picture) ??
+      (typeof access_token === "string" && access_token ? await this.profilePhoto(access_token, payload.sub) : null);
+    return { issuer, subject: payload.sub, name: name.slice(0, 150), avatarUrl };
+  }
+
+  private async profilePhoto(accessToken: string, subject: string): Promise<string | null> {
+    try {
+      const response = await fetch("https://api.linkedin.com/v2/userinfo", {
+        headers: { Authorization: "Bearer " + accessToken },
+        redirect: "error",
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!response.ok) return null;
+      const profile = await response.json() as { sub?: unknown; picture?: unknown };
+      return profile?.sub === subject ? linkedInAvatarUrl(profile.picture) : null;
+    } catch {
+      return null;
+    }
   }
 }

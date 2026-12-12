@@ -1,11 +1,13 @@
+import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { PageHeading } from "../components/ui/Workspace";
 import { useState } from "react";
-import { Navigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../providers/AuthProvider";
 import { message, send, useResource } from "../utils/api";
 import PilotAccounts from "./PilotAccounts";
 import PilotCompanies from "./PilotCompanies";
 import ColleagueInvitationRequests from "./ColleagueInvitationRequests";
 import ColleagueProfileClaims from "./ColleagueProfileClaims";
+import { SupportRequests } from "./Support";
 
 type Invite = {
   id: string;
@@ -173,18 +175,25 @@ function Overview() {
 }
 
 function Operations() {
-  const [params, setParams] = useSearchParams();
-  const requested = params.get("tab");
-  const tab = requested === "accounts" || requested === "companies" || requested === "requests" || requested === "ownership" ? requested : "overview";
+  const views = [
+    { id: "overview", label: "Overview" },
+    { id: "accounts", label: "Accounts" },
+    { id: "companies", label: "Companies" },
+    { id: "ownership", label: "Profile claims" },
+    { id: "requests", label: "Invitations" },
+    { id: "support", label: "Support inbox" },
+  ];
+  const [params] = useSearchParams();
+  const tab = views.find(view => view.id === params.get("tab"))?.id ?? "overview";
   return <main className="pilot-main">
-    <h1 className="pilot-title">Administration</h1>
-    <nav className="mt-5 flex flex-wrap gap-2" aria-label="Administration views">
-      {(["overview", "accounts", "companies", "ownership", "requests"] as const).map(view => <button key={view} type="button"
-        className={(tab === view ? "pilot-button" : "pilot-button-secondary") + " capitalize"}
-        aria-pressed={tab === view} onClick={() => setParams(view === "overview" ? {} : { tab: view })}>{view}</button>)}
+    <PageHeading title="Administration" />
+    <nav className="workspace-tabs" aria-label="Administration views">
+      {views.map(({ id, label }) => <Link key={id} className="workspace-tab"
+        aria-current={tab === id ? "page" : undefined} to={id === "overview" ? "/administration" : "?tab=" + id}>{label}</Link>)}
     </nav>
     {tab === "accounts" ? <PilotAccounts /> : tab === "companies" ? <PilotCompanies /> :
-      tab === "ownership" ? <ColleagueProfileClaims /> : tab === "requests" ? <ColleagueInvitationRequests /> : <Overview />}
+      tab === "ownership" ? <ColleagueProfileClaims /> : tab === "requests" ? <ColleagueInvitationRequests /> :
+      tab === "support" ? <SupportRequests operator /> : <Overview />}
   </main>;
 }
 

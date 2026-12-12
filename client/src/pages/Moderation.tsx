@@ -1,3 +1,4 @@
+import { PageHeading } from "../components/ui/Workspace";
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../providers/AuthProvider";
@@ -83,20 +84,20 @@ function Reports() {
   }
 
   return <main className="pilot-main">
-    <div className="flex flex-wrap gap-3 justify-between items-center">
-      <h1 className="pilot-title">Moderation</h1>
-      {queue.data && <button className="pilot-button-secondary" disabled={pending} onClick={() => {
-        void change(() => send("/moderation/submissions", "PUT", { paused: !queue.data?.paused }));
-      }}>{queue.data.paused ? "Resume submissions" : "Pause submissions"}</button>}
-    </div>
-    <nav aria-label="Report status" className="mt-5 flex flex-wrap gap-2">
+    <PageHeading title="Moderation" description="Review reports about feedback members received."
+      actions={<>
+        <button type="button" className="pilot-button-secondary" onClick={queue.refresh} disabled={pending}>Refresh</button>
+        {queue.data && <button className="pilot-button-secondary" disabled={pending} onClick={() => {
+          void change(() => send("/moderation/submissions", "PUT", { paused: !queue.data?.paused }));
+        }}>{queue.data.paused ? "Resume submissions" : "Pause submissions"}</button>}
+      </>} />
+    <div role="group" aria-label="Report status" className="workspace-tabs">
       {(["open", "resolved"] as const).map((status) => <button key={status} type="button"
-        className={filter === status ? "pilot-button" : "pilot-button-secondary"} aria-pressed={filter === status}
+        className="workspace-tab" aria-pressed={filter === status}
         disabled={pending} onClick={() => show(status, 1)}>
         {status === "open" ? "Open reports" : "Resolved reports"}
       </button>)}
-      <button type="button" className="pilot-button-secondary" onClick={queue.refresh} disabled={pending}>Refresh</button>
-    </nav>
+    </div>
     {(error || queue.error) && <p role="alert" className="mt-4 text-red-800">{error || queue.error}</p>}
     {!queue.data && !queue.error && <p role="status" className="mt-4">Loading reports…</p>}
     {queue.data?.paused && <p role="status" className="mt-4">New rating submissions are paused.</p>}

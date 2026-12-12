@@ -50,6 +50,7 @@ export function useResource<T>(path: string) {
 export interface Colleague {
   id: string;
   name: string;
+  avatarUrl?: string;
   eligible: boolean;
   draft?: true;
   privateDraft?: true;
@@ -92,6 +93,7 @@ export const ratingCategoryLabel = (name: string) => legacyRatingCategoryLabels.
 export interface Rating {
   id: string;
   name: string;
+  avatarUrl?: string | null;
   overall: number;
   categories: Record<string, number>;
   feedback: string;

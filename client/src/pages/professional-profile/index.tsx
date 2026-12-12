@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Star } from "lucide-react";
+import { Avatar, BackLink } from "../../components/ui/Workspace";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { message, send, useResource, type Colleague, type SharedColleagueDraft } from "../../utils/api";
 import SharedWorkDatesTag from "../../components/SharedWorkDatesTag";
@@ -107,22 +109,32 @@ export default function ProfessionalProfile() {
 
   return (
     <main className="pilot-main">
-      <Link className="pilot-link" to={directory}>Back to colleagues</Link>
+      <BackLink to={directory}>Back to colleagues</BackLink>
       {result.error && <p role="alert" className="mt-6 text-red-800">{result.error}</p>}
       {!person && !result.error && <p role="status" className="mt-6">Loading profile…</p>}
       {person && <>
-        <section className="pilot-card mt-6">
+        <section className="pilot-card mt-1">
           {state?.draftNotice && person.draft && <p role="status" className="mb-2 text-sm text-success-800">{state.draftNotice}</p>}
-          <h1 className="pilot-title">{person.name}</h1>
-          {person.draft && <p className="mt-2 text-sm font-medium text-slate-600">{person.privateDraft ? "Private draft" : "Shared draft"} · awaiting owner</p>}
-          <p className="mt-3 text-slate-600">{person.claimedByViewer
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <Avatar name={person.name} photoUrl={person.avatarUrl} large />
+              <div className="min-w-0">
+                <h1 className="pilot-title">{person.name}</h1>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {person.draft && <span className="workspace-tag">{person.privateDraft ? "Private draft" : "Shared draft"}</span>}
+                  {person.eligible && <SharedWorkDatesTag />}
+                </div>
+              </div>
+            </div>
+            {person.eligible && <Link className="pilot-button" to={"/professionals/" + person.id + "/rate"} state={state}><Star size={17} aria-hidden="true" />Rate colleague</Link>}
+          </div>
+          <p className="mt-3 max-w-xl text-slate-600">{person.claimedByViewer
             ? person.privateDraft ? "You claimed this profile. Your private ratings are now in your account."
               : "You claimed this profile. Its work history and private ratings are now in your account."
             : person.eligible ? "Your saved work dates overlap at the same company. You can leave a private rating."
               : person.draft && fromInvitation ? "Verify your LinkedIn profile to claim this invitation."
               : "A rating requires overlapping work dates at the same company."}</p>
-          {person.eligible ? <Link className="pilot-button mt-5" to={"/professionals/" + person.id + "/rate"} state={state}>Open rating form</Link>
-            : !(person.draft && fromInvitation) && <Link className="pilot-link mt-5 inline-block" to="/work-history">{person.claimedByViewer ? "Open my work history" : "Review my work history"}</Link>}
+          {!person.eligible && !(person.draft && fromInvitation) && <Link className="pilot-link mt-5 inline-block" to="/work-history">{person.claimedByViewer ? "Open my work history" : "Review my work history"}</Link>}
         </section>
         {person.draft && <SharedDraft key={id} id={id} fromInvitation={fromInvitation} />}
       </>}

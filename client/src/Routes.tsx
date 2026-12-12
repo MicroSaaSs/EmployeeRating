@@ -4,6 +4,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import ProtectedRoute from "./components/ProtectedRoute";
 import LoginRegister, { PilotPolicy } from "./pages/login-register";
 import DashboardHome from "./pages/dashboard-home";
+import Support from "./pages/Support";
 import ProfessionalSearchDiscovery from "./pages/professional-search-discovery";
 import ProfessionalProfile from "./pages/professional-profile";
 import RateProfessional from "./pages/rate-professional";
@@ -35,6 +36,7 @@ export default function Routes() {
             <Route path="/browser-import" element={<BrowserImport />} />
             <Route element={<ProtectedRoute />}>
               <Route path="/dashboard-home" element={<DashboardHome />} />
+              <Route path="/support" element={<Support />} />
               <Route path="/work-history" element={<WorkHistory />} />
               <Route path="/colleague-drafts" element={<ColleagueDrafts />} />
               <Route path="/professional-search-discovery" element={<ProfessionalSearchDiscovery />} />

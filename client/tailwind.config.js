@@ -7,18 +7,18 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        // Primary Colors
-        'primary': '#1B365D', // Deep professional blue - blue-900
-        'primary-50': '#EBF2F7', // Very light blue tint
-        'primary-100': '#D6E4ED', // Light blue tint
-        'primary-200': '#ADC9DB', // Medium light blue
-        'primary-300': '#84AEC9', // Medium blue
-        'primary-400': '#5B93B7', // Medium dark blue
-        'primary-500': '#3278A5', // Standard blue
-        'primary-600': '#295D84', // Dark blue
-        'primary-700': '#204763', // Darker blue
-        'primary-800': '#173142', // Very dark blue
-        'primary-900': '#1B365D', // Deep professional blue (primary)
+        // Luminous Blue (Coloro 125–28–38), screen approximation
+        'primary': '#2A348C',
+        'primary-50': '#EFF1FC',
+        'primary-100': '#DDE3FA',
+        'primary-200': '#C3CDF5',
+        'primary-300': '#9EACEB',
+        'primary-400': '#7888DF',
+        'primary-500': '#5365CC',
+        'primary-600': '#3D4EB4',
+        'primary-700': '#232B77',
+        'primary-800': '#1C235F',
+        'primary-900': '#151A38',
 
         // Secondary Colors
         'secondary': '#4A90A4', // Lighter professional blue - blue-500
@@ -47,12 +47,12 @@ module.exports = {
         'accent-900': '#2E1A06', // Deepest accent
 
         // Background Colors
-        'background': '#FAFBFC', // Soft off-white - gray-50
+        'background': '#F5F7FC', // Soft off-white - gray-50
         'surface': '#FFFFFF', // Pure white - white
 
         // Text Colors
-        'text-primary': '#2C3E50', // Dark blue-gray - slate-700
-        'text-secondary': '#7F8C8D', // Medium gray - gray-500
+        'text-primary': '#191F36', // Dark blue-gray - slate-700
+        'text-secondary': '#4D5873', // Medium gray - gray-500
 
         // Status Colors
         'success': '#27AE60', // Professional green - green-600
@@ -92,13 +92,13 @@ module.exports = {
         'error-900': '#7F1D1D', // Deepest error
 
         // Border Colors
-        'border': '#E1E8ED', // Light border - gray-200
+        'border': '#DCE2EF', // Light border - gray-200
         'border-light': '#F1F5F9', // Very light border - gray-100
-        'border-dark': '#CBD5E1', // Dark border - gray-300
+        'border-dark': '#8590AD', // Dark border - gray-300
       },
       fontFamily: {
-        'heading': ['Inter', 'sans-serif'], // Modern geometric sans-serif - Inter
-        'body': ['Source Sans Pro', 'sans-serif'], // Humanist sans-serif - Source Sans Pro
+        'heading': ['Inter', 'system-ui', 'sans-serif'], // Modern geometric sans-serif - Inter
+        'body': ['Inter', 'system-ui', 'sans-serif'], // Humanist sans-serif - Source Sans Pro
         'caption': ['Roboto', 'sans-serif'], // Clean neutral typeface - Roboto
         'mono': ['JetBrains Mono', 'monospace'], // Monospace for data - JetBrains Mono
       },

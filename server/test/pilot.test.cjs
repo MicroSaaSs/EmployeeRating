@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { randomBytes } = require("node:crypto");
+const { randomBytes, randomUUID } = require("node:crypto");
 const { test } = require("node:test");
 const { Test } = require("@nestjs/testing");
 const { Pool } = require("pg");
@@ -26,6 +26,9 @@ test("LinkedIn sign-up, invitation linking, private ratings and moderation", asy
   try {
     await admin.query("CREATE SCHEMA " + schema);
     const identities = new Map();
+    const photos = new Map();
+    const alicePhoto = "https://media.licdn.com/dms/image/alice-test";
+    const updatedAlicePhoto = alicePhoto + "-updated";
     let providerCalls = 0;
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(LinkedInService)
@@ -34,7 +37,7 @@ test("LinkedIn sign-up, invitation linking, private ratings and moderation", asy
         verify: async (code) => {
           providerCalls += 1;
           if (!identities.has(code)) throw new Error("Unknown test identity");
-          return { issuer: "https://www.linkedin.com", subject: code, name: identities.get(code) };
+          return { issuer: "https://www.linkedin.com", subject: code, name: identities.get(code), avatarUrl: photos.get(code) ?? null };
         },
       })
       .compile();
@@ -92,7 +95,7 @@ test("LinkedIn sign-up, invitation linking, private ratings and moderation", asy
       const cookie = cookieFrom(result, "sid");
       const profile = await api("/auth/session", { cookie });
       assert.deepEqual(Object.keys(profile.json), ["user"]);
-      assert.deepEqual(Object.keys(profile.json.user).sort(), ["id", "name", "role"]);
+      assert.deepEqual(Object.keys(profile.json.user).sort(), photos.has(code) ? ["avatarUrl", "id", "name", "role"] : ["id", "name", "role"]);
       return { cookie, ...profile.json.user };
     }
 
@@ -122,19 +125,23 @@ test("LinkedIn sign-up, invitation linking, private ratings and moderation", asy
     assert.match((await complete("alice", newToken(), attempt.browser)).headers.get("location"), /error=signin/);
     assert.equal(providerCalls, 0, "An invalid attempt must fail before the provider code exchange");
 
+    photos.set("alice", alicePhoto);
     const alice = await join("alice", "Alice Pilot", firstInvite);
+    assert.equal(alice.avatarUrl, alicePhoto);
     assert.equal((await api("/work-history/import-linkedin", { cookie: alice.cookie, method: "POST", body: { url: "http://127.0.0.1/" } })).status, 404);
     assert.equal((await api("/work-history/linkedin-browser", { cookie: alice.cookie, method: "POST", body: { url: "http://127.0.0.1/" } })).status, 404);
     assert.equal((await api("/work-history/linkedin-browser/00000000-0000-4000-8000-000000000000", alice)).status, 404);
     assert.equal((await api("/work-history/import-linkedin", { cookie: alice.cookie, method: "POST", body: { url: "https://www.linkedin.com/in/example/" }, from: "https://other.example" })).status, 403);
     assert.deepEqual((await api("/dashboard", alice)).json, {
-      workHistoryCount: 0, eligibleColleagueCount: 0, unopenedRatingCount: 0,
+      workHistoryCount: 0, eligibleColleagueCount: 0, unopenedRatingCount: 0, ratingStats: { count: 0, average: null, categories: [] },
     });
+    photos.set("alice", updatedAlicePhoto);
     for (const browser of [attempt.browser, wrongBrowser.browser]) {
       assert.match((await complete("alice", wrongBrowser.state, browser)).headers.get("location"),
         browser === wrongBrowser.browser ? /dashboard-home$/ : /error=signin/);
     }
     assert.match((await complete("alice", wrongBrowser.state, wrongBrowser.browser)).headers.get("location"), /error=signin/);
+    assert.equal((await api("/auth/session", alice)).json.user.avatarUrl, updatedAlicePhoto);
 
     identities.set("outside", "Outside Pilot");
     const usedInvite = await begin(firstInvite);
@@ -156,6 +163,34 @@ test("LinkedIn sign-up, invitation linking, private ratings and moderation", asy
     assert.equal((await api("/moderation", alice)).status, 403);
     assert.equal((await api("/pilot/metrics", alice)).status, 403);
     assert.equal((await api("/pilot/invitations", { ...alice, method: "POST" })).status, 403);
+
+    const support = "/support/requests";
+    const supportInbox = "/pilot/support-requests";
+    const supportId = randomUUID();
+    const draftMessage = { message: "My work history import is missing a role.", accountId: bob.id };
+    assert.equal((await api(support)).status, 401);
+    assert.equal((await api(support + "/" + supportId, { method: "PUT", body: draftMessage })).status, 401);
+    assert.equal((await api(supportInbox, alice)).status, 403);
+    assert.equal((await api(support + "/" + supportId, {
+      ...alice, method: "PUT", body: { message: " " },
+    })).status, 400);
+    const submissions = await Promise.all([1, 2].map(() =>
+      api(support + "/" + supportId, { ...alice, method: "PUT", body: draftMessage })));
+    assert.deepEqual(submissions.map(({ status }) => status), [204, 204]);
+    const [supportRequest] = (await api(supportInbox, operator)).json.requests;
+    assert.equal(supportRequest.accountId, alice.id);
+    assert.equal(supportRequest.message, draftMessage.message);
+    assert.equal((await api(support, alice)).json.requests.length, 1);
+    assert.equal((await api(support, alice)).json.requests[0].accountId, undefined);
+    assert.deepEqual((await api(support, bob)).json.requests, []);
+    const replyPath = supportInbox + "/" + supportId + "/reply";
+    const reply = { reply: "Please try importing the missing role again." };
+    assert.equal((await api(replyPath, { ...bob, method: "PUT", body: reply })).status, 403);
+    assert.equal((await api(replyPath, { ...operator, method: "PUT", body: reply })).status, 204);
+    assert.equal((await api(replyPath, { ...operator, method: "PUT", body: reply })).status, 204);
+    const [answered] = (await api(support, alice)).json.requests;
+    assert.equal(answered.reply, reply.reply);
+    assert.ok(answered.repliedAt);
 
     const issued = await api("/pilot/invitations", { ...operator, method: "POST" });
     assert.equal(issued.status, 201);
@@ -196,7 +231,7 @@ test("LinkedIn sign-up, invitation linking, private ratings and moderation", asy
       ...bob, method: "POST", body: { company: "Same Co", title: "Engineering lead", start: "2023-01-01", end: null },
     })).status, 204);
     assert.deepEqual((await api("/dashboard", alice)).json, {
-      workHistoryCount: 1, eligibleColleagueCount: 1, unopenedRatingCount: 0,
+      workHistoryCount: 1, eligibleColleagueCount: 1, unopenedRatingCount: 0, ratingStats: { count: 0, average: null, categories: [] },
     });
     const companies = await api("/pilot/companies?q=same%20co", operator);
     assert.deepEqual(companies.json.companies.map(({ name, aliases }) => ({ name, aliases })), [
@@ -277,8 +312,9 @@ test("LinkedIn sign-up, invitation linking, private ratings and moderation", asy
     assert.equal((await api("/dashboard", alice)).json.eligibleColleagueCount, 1);
     assert.equal((await api("/dashboard", bob)).json.eligibleColleagueCount, 1);
     assert.deepEqual((await api("/professionals/search?q=Alice", bob)).json.professionals, [
-      { id: alice.id, name: "Alice Pilot", eligible: true },
+      { id: alice.id, name: "Alice Pilot", eligible: true, avatarUrl: updatedAlicePhoto },
     ]);
+    assert.equal((await api("/professionals/" + alice.id, bob)).json.avatarUrl, updatedAlicePhoto);
 
     await db.pool.query(
       `WITH accounts AS (
@@ -352,11 +388,32 @@ test("LinkedIn sign-up, invitation linking, private ratings and moderation", asy
     assert.equal((await api("/dashboard", alice)).json.unopenedRatingCount, 0);
     assert.equal(received[0].name, "Anonymous colleague");
     assert.equal(received[0].authorId, undefined);
+    assert.equal(received[0].avatarUrl, null);
+    const oneRating = (await api("/dashboard", bob)).json.ratingStats;
+    assert.equal(oneRating.count, 1);
+    assert.equal(oneRating.average, body.overall);
+    assert.deepEqual(Object.fromEntries(oneRating.categories.map(({ name, count, average }) => [name, [count, average]])),
+      Object.fromEntries(Object.entries(body.categories).map(([name, score]) => [name, [1, score]])));
+    const { rows: [extra] } = await db.pool.query(
+      `INSERT INTO ratings (author_id, recipient_id, overall, categories, feedback, anonymous, eligibility)
+       VALUES ($1, $2, 3, '{"Technical":3,"Coaching":5}'::jsonb, '', true, '{}'::jsonb) RETURNING id`,
+      [other.id, bob.id],
+    );
+    const averages = (await api("/dashboard", bob)).json.ratingStats;
+    assert.equal(averages.count, 2);
+    assert.equal(averages.average, (body.overall + 3) / 2);
+    const category = name => averages.categories.find(score => score.name.toLowerCase() === name);
+    assert.equal(category("technical").count, 2);
+    assert.equal(category("technical").average, (body.categories.technical + 3) / 2);
+    assert.equal(category("coaching").count, 1);
+    assert.equal(category("coaching").average, 5);
+    await db.pool.query("DELETE FROM ratings WHERE id=$1", [extra.id]);
     assert.equal(received[0].eligibility, undefined);
     assert.equal((await api("/ratings/for/" + bob.id, { ...alice, method: "PUT", body: { ...body, anonymous: false } })).status, 200);
     const [named] = (await api("/ratings/mine", bob)).json.received;
     assert.equal(named.id, received[0].id);
     assert.equal(named.name, "Alice Pilot");
+    assert.equal(named.avatarUrl, updatedAlicePhoto);
     assert.equal((await api("/ratings/for/" + bob.id, { ...alice, method: "PUT", body })).status, 200);
     assert.deepEqual((await api("/ratings/mine", other)).json, { given: [], received: [] });
     assert.equal((await api("/ratings/for/" + bob.id, other)).json.rating, null);
@@ -390,6 +447,7 @@ test("LinkedIn sign-up, invitation linking, private ratings and moderation", asy
       api(decision, { ...operator, method: "POST", body: { action: "hide", note: "Reviewed" } })));
     assert.deepEqual(decisions.map(({ status }) => status).sort(), [204, 409]);
     assert.deepEqual((await api("/ratings/mine", bob)).json.received, []);
+    assert.deepEqual((await api("/dashboard", bob)).json.ratingStats, { count: 0, average: null, categories: [] });
     const [hiddenReport] = (await api(ownReports, bob)).json;
     assert.equal(hiddenReport.outcome, "hidden");
     assert.ok(hiddenReport.decidedAt);

@@ -1,7 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;500&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700;750;800&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -10,17 +7,17 @@
 @layer base {
   :root {
     /* Primary Colors */
-    --color-primary: #1B365D; /* Deep professional blue - blue-900 */
-    --color-primary-50: #EBF2F7; /* Very light blue tint */
-    --color-primary-100: #D6E4ED; /* Light blue tint */
-    --color-primary-200: #ADC9DB; /* Medium light blue */
-    --color-primary-300: #84AEC9; /* Medium blue */
-    --color-primary-400: #5B93B7; /* Medium dark blue */
-    --color-primary-500: #3278A5; /* Standard blue */
-    --color-primary-600: #295D84; /* Dark blue */
-    --color-primary-700: #204763; /* Darker blue */
-    --color-primary-800: #173142; /* Very dark blue */
-    --color-primary-900: #1B365D; /* Deep professional blue (primary) */
+    --color-primary: theme('colors.primary');
+    --color-primary-50: theme('colors.primary-50');
+    --color-primary-100: theme('colors.primary-100');
+    --color-primary-200: theme('colors.primary-200');
+    --color-primary-300: theme('colors.primary-300');
+    --color-primary-400: theme('colors.primary-400');
+    --color-primary-500: theme('colors.primary-500');
+    --color-primary-600: theme('colors.primary-600');
+    --color-primary-700: theme('colors.primary-700');
+    --color-primary-800: theme('colors.primary-800');
+    --color-primary-900: theme('colors.primary-900');
 
     /* Secondary Colors */
     --color-secondary: #4A90A4; /* Lighter professional blue - blue-500 */
@@ -49,12 +46,12 @@
     --color-accent-900: #2E1A06; /* Deepest accent */
 
     /* Background Colors */
-    --color-background: #FAFBFC; /* Soft off-white - gray-50 */
+    --color-background: theme('colors.background');
     --color-surface: #FFFFFF; /* Pure white - white */
 
     /* Text Colors */
-    --color-text-primary: #2C3E50; /* Dark blue-gray - slate-700 */
-    --color-text-secondary: #7F8C8D; /* Medium gray - gray-500 */
+    --color-text-primary: theme('colors.text-primary');
+    --color-text-secondary: theme('colors.text-secondary');
 
     /* Status Colors */
     --color-success: #27AE60; /* Professional green - green-600 */
@@ -94,9 +91,9 @@
     --color-error-900: #7F1D1D; /* Deepest error */
 
     /* Border Colors */
-    --color-border: #E1E8ED; /* Light border - gray-200 */
+    --color-border: theme('colors.border');
     --color-border-light: #F1F5F9; /* Very light border - gray-100 */
-    --color-border-dark: #CBD5E1; /* Dark border - gray-300 */
+    --color-border-dark: theme('colors.border-dark');
   }
 
   * {
@@ -131,18 +128,25 @@
   }
 }
 @layer components {
-  .pilot-main { @apply mx-auto max-w-5xl px-5 py-8 sm:px-8 sm:py-12; }
-  .pilot-title { @apply text-3xl sm:text-4xl font-semibold tracking-tight text-primary; }
-  .pilot-card { @apply rounded-xl border border-border bg-white p-5 sm:p-6; }
-  .pilot-button { @apply inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50; }
-  .pilot-button-secondary { @apply inline-flex items-center justify-center gap-2 rounded-lg border border-border-dark px-3 py-2 text-sm font-medium text-primary hover:bg-primary-50 disabled:opacity-50; }
+  .pilot-main { @apply mx-auto max-w-6xl px-4 py-7 sm:px-8 sm:py-10 lg:px-10 lg:py-12; }
+  .pilot-title { @apply break-words text-3xl font-bold leading-tight tracking-tight text-text-primary sm:text-4xl; }
+  .pilot-card { @apply min-w-0 rounded-2xl border border-border bg-white p-4 sm:p-6; }
+  .pilot-button { @apply inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50; }
+  .pilot-button-secondary { @apply inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-lg border border-border-dark bg-white px-3.5 py-2 text-center text-sm font-semibold text-primary hover:bg-primary-50 disabled:opacity-50; }
+  .pilot-button-quiet {
+    @apply inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-lg px-2.5 py-2 text-sm font-semibold text-primary hover:bg-primary-50 disabled:opacity-50;
+  }
+  .pilot-button > svg, .pilot-button-secondary > svg, .pilot-button-quiet > svg { flex-shrink: 0; }
   .pilot-field {
-    @apply block min-h-10 w-full min-w-0 rounded-lg border border-border-dark bg-white px-3 py-2 text-base leading-5 text-slate-800;
+    @apply block min-h-11 w-full min-w-0 rounded-lg border border-border-dark bg-white px-3 py-2 text-base leading-5 text-slate-800;
     @apply focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:bg-slate-50;
+  }
+  .pilot-field::placeholder {
+    @apply text-text-secondary opacity-100;
   }
   .pilot-file {
     @apply relative flex min-w-0 items-center gap-3 rounded-lg border border-border-dark bg-white p-1.5;
     @apply focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20;
   }
-  .pilot-link { @apply font-medium text-primary underline underline-offset-4; }
+  .pilot-link { @apply font-semibold text-primary underline decoration-primary-300 underline-offset-4 hover:decoration-primary; }
 }

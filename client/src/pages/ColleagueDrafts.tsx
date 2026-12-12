@@ -1,3 +1,5 @@
+import { FolderOpen, Link2, UserPlus } from "lucide-react";
+import { Avatar, BackLink, EmptyState, PageHeading } from "../components/ui/Workspace";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { message, send, useResource, type SharedColleagueDraft } from "../utils/api";
@@ -126,7 +128,10 @@ function ColleagueDrafts({ embedded = false, initialUrl = "", sharedDraft }: {
     setName(draft.name);
     setPositions(draft.history.map((role, index) => linkedInPosition(index, role.company, role.title, role.start, role.end || "")));
     setFileName(""); setSourceLabel("Saved draft"); setMatches(undefined); setError(""); setNotice("");
-    formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    requestAnimationFrame(() => {
+      formRef.current?.focus({ preventScroll: true });
+      formRef.current?.scrollIntoView({ block: "start" });
+    });
   }
 
   function cancelEdit() {
@@ -230,18 +235,24 @@ function ColleagueDrafts({ embedded = false, initialUrl = "", sharedDraft }: {
     }
   }
 
+  const savedView = !embedded && !sharedDraft && !importToken &&
+    (hash === "#saved-drafts-heading" || hash.startsWith("#draft-"));
   const Container = embedded ? "section" : "main";
   return <Container className={embedded ? "" : "pilot-main"}>
     {!embedded && <>
-      <Link className="pilot-link" to={sharedDraft ? "/professionals/" + sharedDraft.id : "/professional-search-discovery"}>
+      <BackLink to={sharedDraft ? "/professionals/" + sharedDraft.id : "/professional-search-discovery"}>
         {sharedDraft ? "Back to profile" : "Back to colleagues"}
-      </Link>
-      <h1 className="pilot-title mt-5">{sharedDraft ? "Edit shared draft" : "Add a colleague"}</h1>
+      </BackLink>
+      <PageHeading title={sharedDraft ? "Edit shared draft" : savedView ? "Saved colleague drafts" : "Add a colleague"}
+        description={savedView ? "Review, rate, or invite people from your saved drafts." : undefined}
+        actions={savedView && <Link className="pilot-button" to="/professional-search-discovery?add=1"><UserPlus size={17} aria-hidden="true" />Add colleague</Link>} />
     </>}
-    <p className="mt-2 max-w-2xl text-sm text-slate-600">Members can review and update shared drafts. After the colleague verifies ownership, their work history becomes private and only they can edit it.</p>
+    {(!savedView || editing) && <p className="mb-3 mt-2 max-w-2xl text-sm text-slate-600">
+      Members can edit shared drafts until the colleague claims their profile.
+    </p>}
     {(error || drafts.error) && <p className="mt-4 text-red-800" role="alert">{error || drafts.error}</p>}
     {notice && <p className="mt-4 text-success-800" role="status">{notice}</p>}
-    <form ref={formRef} className={embedded ? "mt-4" : "pilot-card mt-6"} onSubmit={save}>
+    {(!savedView || editing) && <form ref={formRef} tabIndex={-1} className={embedded ? "mt-4" : "pilot-card mt-4 scroll-mt-4"} onSubmit={save}>
       <fieldset disabled={pending} className="min-w-0 space-y-4">
         <legend className="text-lg font-semibold">{editing ? "Edit private colleague draft" : "Colleague details"}</legend>
         {editing && <div className="flex flex-wrap items-center justify-between gap-3">
@@ -310,24 +321,34 @@ function ColleagueDrafts({ embedded = false, initialUrl = "", sharedDraft }: {
             <p className="mt-2 text-slate-600">Based on your saved work history and the draft dates you reviewed.</p>
           </section>}
       </fieldset>
-    </form>
-    {!embedded && !sharedDraft && <section className="mt-7" aria-labelledby="saved-drafts-heading">
-      <h2 id="saved-drafts-heading" className="text-xl font-semibold">Previously saved private drafts</h2>
+    </form>}
+    {!embedded && !sharedDraft && <section className="mt-6" aria-labelledby="saved-drafts-heading">
+      <h2 id="saved-drafts-heading" className={savedView ? "sr-only" : "text-xl font-semibold"}>Private drafts</h2>
       {!drafts.data && !drafts.error && <p className="mt-3" role="status">Loading drafts…</p>}
-      {drafts.data?.length === 0 && <p className="mt-3 text-slate-600">You have no saved colleague drafts.</p>}
+      {drafts.data?.length === 0 && <div className="pilot-card mt-3">
+        <EmptyState icon={FolderOpen} title="No saved drafts" description="Colleague drafts you’ve saved privately will appear here." />
+      </div>}
       <ul className="mt-3 space-y-4">
         {drafts.data?.map(draft => <li id={"draft-" + draft.id} key={draft.id} className="pilot-card scroll-mt-5">
-          <h3 className="text-lg font-semibold">{draft.name}</h3>
-          <a className="pilot-link mt-1 inline-block break-all text-sm" href={draft.linkedinProfileUrl} rel="noreferrer" target="_blank">Open LinkedIn profile</a>
-          <p className="mt-2 text-sm text-slate-600">{statusLabels[draft.invitationStatus]}</p>
-          {!!draft.overlappingRoleIndexes?.length && <div className="mt-4">
-            <RatePrivateDraftButton id={draft.id} name={draft.name} />
-          </div>}
-          {draft.invitationStatus !== "redeemed" && <section className="mt-4 rounded-lg bg-primary-50 p-4">
-            <ColleagueInvitationLink endpoint={"/colleague-drafts/" + draft.id + "/invitation-link"}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <Avatar name={draft.name} />
+              <div className="min-w-0">
+                <h3 className="break-words text-lg font-semibold">{draft.name}</h3>
+                <span className="workspace-tag">{statusLabels[draft.invitationStatus]}</span>
+              </div>
+            </div>
+            {!!draft.overlappingRoleIndexes?.length && <RatePrivateDraftButton id={draft.id} name={draft.name} />}
+          </div>
+          <a className="pilot-link mt-3 inline-flex items-center gap-2 text-sm" href={draft.linkedinProfileUrl} rel="noreferrer" target="_blank">
+            <Link2 size={16} aria-hidden="true" />Open LinkedIn profile
+          </a>
+          {draft.invitationStatus !== "redeemed" && <details className="mt-4 rounded-xl border border-primary-100 bg-primary-50 p-3.5">
+            <summary className="cursor-pointer font-semibold text-primary">Invite to E-ProRate</summary>
+            <div className="mt-3"><ColleagueInvitationLink endpoint={"/colleague-drafts/" + draft.id + "/invitation-link"}
               profile={draft.linkedinProfileUrl} replaceId={draft.invitationStatus === "issued" ? draft.invitationId : null}
-              disabled={pending} onCreated={drafts.refresh} />
-          </section>}
+              disabled={pending} onCreated={drafts.refresh} /></div>
+          </details>}
           <details className="mt-3 text-sm">
             <summary className="cursor-pointer">Reviewed work history</summary>
             <ul className="mt-2 space-y-2">{draft.history.map((role, index) => <li key={index}>

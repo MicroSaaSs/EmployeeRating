@@ -1,44 +1,15 @@
-import React from "react";
+import { ArrowRight, SearchX } from "lucide-react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Home, Search } from "lucide-react";
+import { Brand } from "../components/ui/Workspace";
 
-const NotFound: React.FC = () => {
-  return (
-    <div className="min-h-screen bg-background flex items-center justify-center px-4">
-      <div className="max-w-md w-full text-center">
-        <div className="mb-8">
-          <div className="w-24 h-24 bg-primary-50 rounded-full flex items-center justify-center mx-auto mb-6">
-            <AlertTriangle aria-hidden="true" size={48} className="text-primary" />
-          </div>
-          <h1 className="text-6xl font-bold text-primary mb-4">404</h1>
-          <h2 className="text-2xl font-semibold text-text-primary mb-4">
-            Page Not Found
-          </h2>
-          <p className="text-text-secondary mb-8">
-            The page you're looking for doesn't exist or has been moved.
-          </p>
-        </div>
-
-        <div className="space-y-4">
-          <Link
-            to="/dashboard-home"
-            className="inline-flex items-center justify-center w-full px-6 py-3 bg-primary text-white font-medium rounded-lg hover:bg-primary-700 transition-smooth"
-          >
-            <Home aria-hidden="true" size={20} className="mr-2" />
-            Go to Dashboard
-          </Link>
-
-          <Link
-            to="/professional-search-discovery"
-            className="inline-flex items-center justify-center w-full px-6 py-3 border border-border text-text-primary font-medium rounded-lg hover:bg-primary-50 transition-smooth"
-          >
-            <Search aria-hidden="true" size={20} className="mr-2" />
-            Search Professionals
-          </Link>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-export default NotFound;
+export default function NotFound() {
+  return <div className="mx-auto max-w-6xl px-4 py-5 sm:px-8">
+    <header><Brand to="/" /></header>
+    <main className="pilot-card mx-auto mt-12 max-w-lg text-center">
+      <span className="workspace-icon"><SearchX size={22} aria-hidden="true" /></span>
+      <h1 className="pilot-title mt-3">Page not found</h1>
+      <p className="mt-2 text-slate-600">Check the address or return to your dashboard.</p>
+      <Link className="pilot-button mt-5" to="/dashboard-home">Go to dashboard <ArrowRight size={17} aria-hidden="true" /></Link>
+    </main>
+  </div>;
+}

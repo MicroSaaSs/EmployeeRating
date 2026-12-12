@@ -41,7 +41,7 @@ export function configureApp(app: NestExpressApplication) {
       "worker-src 'self'",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
-      "img-src 'self' data:",
+      "img-src 'self' data: https://*.licdn.com https://*.licdn-ei.com",
       "base-uri 'self'",
       "frame-ancestors 'none'",
       "form-action 'self'",

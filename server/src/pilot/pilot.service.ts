@@ -29,17 +29,38 @@ export class PilotService {
       workHistoryCount: number;
       eligibleColleagueCount: number;
       unopenedRatingCount: number;
+      ratingStats: {
+        count: number;
+        average: number | null;
+        categories: Array<{ name: string; count: number; average: number }>;
+      };
     }>(
-      `SELECT (SELECT count(*)::integer FROM work_history WHERE user_id = u.id) AS "workHistoryCount",
+      `WITH received AS (
+         SELECT overall, categories, first_opened_at
+         FROM ratings WHERE recipient_id = $1 AND NOT hidden
+       ), totals AS (
+         SELECT count(*)::integer AS count, avg(overall)::float8 AS average,
+           count(*) FILTER (WHERE first_opened_at IS NULL)::integer AS unopened
+         FROM received
+       ), category_scores AS (
+         SELECT min(category.name COLLATE "C") AS name, count(*)::integer AS count,
+           avg(category.score::integer)::float8 AS average
+         FROM received
+         CROSS JOIN LATERAL jsonb_each_text(received.categories) AS category(name, score)
+         GROUP BY lower(category.name)
+       )
+       SELECT (SELECT count(*)::integer FROM work_history WHERE user_id = u.id) AS "workHistoryCount",
          (SELECT count(DISTINCT r.user_id)::integer
           FROM work_history a JOIN work_history r ON a.company_id = r.company_id
           JOIN users colleague ON colleague.id = r.user_id
           WHERE a.user_id = u.id AND r.user_id <> u.id
             AND colleague.suspended_at IS NULL
             AND ${overlapStart} <= ${overlapEnd}) AS "eligibleColleagueCount",
-         (SELECT count(*)::integer FROM ratings
-          WHERE recipient_id = u.id AND NOT hidden AND first_opened_at IS NULL) AS "unopenedRatingCount"
-       FROM users u WHERE u.id = $1 AND u.suspended_at IS NULL`,
+         totals.unopened AS "unopenedRatingCount",
+         jsonb_build_object('count', totals.count, 'average', totals.average, 'categories',
+           coalesce((SELECT jsonb_agg(scores ORDER BY scores.count DESC, lower(scores.name))
+             FROM category_scores scores), '[]'::jsonb)) AS "ratingStats"
+       FROM users u CROSS JOIN totals WHERE u.id = $1 AND u.suspended_at IS NULL`,
       [userId],
     );
     if (!summary) throw new UnauthorizedException("Sign in to continue.");
@@ -175,7 +196,7 @@ export class PilotService {
   async search(userId: string, term: string, page: number, profileUrl: string | null = null) {
     const pageSize = 50;
     const { rows } = await this.db.pool.query<{
-      professionals: Array<{ id: string; name: string; eligible: boolean; draft?: true; privateDraft?: true }>;
+      professionals: Array<{ id: string; name: string; eligible: boolean; draft?: true; privateDraft?: true; avatarUrl?: string }>;
       hasWorkHistory: boolean;
     }>(
       `WITH work_matches AS (
@@ -186,7 +207,7 @@ export class PilotService {
            AND ${overlapStart} <= ${overlapEnd}
        ), matched_people AS (
          SELECT u.id, u.name, true AS eligible, CASE WHEN d.id IS NOT NULL THEN true END AS draft,
-           coalesce($5::text,d.linkedin_profile_url,u.linkedin_profile_url) AS url
+           u.avatar_url, coalesce($5::text,d.linkedin_profile_url,u.linkedin_profile_url) AS url
          FROM work_matches w JOIN users u ON u.id=w.id
          LEFT JOIN colleague_profiles d ON d.id=u.id
          WHERE d.claimed_at IS NULL AND (d.id IS NULL OR d.shared)
@@ -195,16 +216,16 @@ export class PilotService {
              OR EXISTS (SELECT 1 FROM colleague_profiles p WHERE p.claimed_by=u.id AND p.linkedin_profile_url=$5)
            ELSE strpos(lower(u.name), lower($2)) > 0 END
          UNION ALL
-         SELECT u.id, u.name, ${overlapsPrivateDraft("$1", "u.id")} AS eligible, true AS draft, p.linkedin_profile_url AS url
+         SELECT u.id, u.name, ${overlapsPrivateDraft("$1", "u.id")} AS eligible, true AS draft, NULL::text AS avatar_url, p.linkedin_profile_url AS url
          FROM colleague_profiles p JOIN users u ON u.id=p.id
          WHERE p.claimed_at IS NULL AND u.suspended_at IS NULL AND p.shared
            AND NOT EXISTS (SELECT 1 FROM work_matches w WHERE w.id=p.id)
            AND CASE WHEN $5::text IS NOT NULL THEN p.linkedin_profile_url=$5
                     ELSE $2 <> '' AND strpos(lower(u.name), lower($2)) > 0 END
        ), matches AS (
-         SELECT id, name, eligible, draft, NULL::boolean AS "privateDraft" FROM matched_people
+         SELECT id, name, eligible, draft, NULL::boolean AS "privateDraft", avatar_url AS "avatarUrl" FROM matched_people
          UNION ALL
-         SELECT d.id, d.name, matched.eligible, NULL::boolean AS draft, true AS "privateDraft"
+         SELECT d.id, d.name, matched.eligible, NULL::boolean AS draft, true AS "privateDraft", NULL::text AS "avatarUrl"
          FROM colleague_drafts d
          CROSS JOIN LATERAL (SELECT ${overlapsDraftWork("$1", "d.history")} AS eligible) matched
          WHERE d.owner_id=$1
@@ -229,7 +250,7 @@ export class PilotService {
   async profile(userId: string, recipientId: string) {
     const result = await this.db.pool.query(
       `WITH target AS (
-         SELECT u.id, coalesce(own.name,u.name) AS name,
+         SELECT u.id, coalesce(own.name,u.name) AS name, u.avatar_url AS "avatarUrl",
            p.claimed_at IS NULL AND (p.shared OR own.id IS NOT NULL OR ${redeemedDraftInvite("$2")}) AS draft,
            p.shared=false AS privateDraft,
            coalesce(p.claimed_by=$2,false) AS claimedByViewer,
@@ -239,7 +260,7 @@ export class PilotService {
            AND p.claimed_at IS NULL AND p.shared=false
          WHERE u.id=coalesce(p.claimed_by, $1) AND u.suspended_at IS NULL
        )
-       SELECT id, name, eligible, draft, privateDraft AS "privateDraft", claimedByViewer AS "claimedByViewer"
+       SELECT id, name, "avatarUrl", eligible, draft, privateDraft AS "privateDraft", claimedByViewer AS "claimedByViewer"
        FROM target WHERE draft OR eligible OR claimedByViewer`,
       [recipientId, userId],
     );
@@ -252,8 +273,8 @@ export class PilotService {
       if (!legacy) throw new NotFoundException("Colleague not found.");
       return { ...legacy, legacyDraft: true };
     }
-    const { draft, privateDraft, claimedByViewer, ...person } = recipient;
-    return { ...person, ...(draft ? { draft } : {}), ...(privateDraft ? { privateDraft } : {}), ...(claimedByViewer ? { claimedByViewer } : {}) };
+    const { draft, privateDraft, claimedByViewer, avatarUrl, ...person } = recipient;
+    return { ...person, ...(avatarUrl ? { avatarUrl } : {}), ...(draft ? { draft } : {}), ...(privateDraft ? { privateDraft } : {}), ...(claimedByViewer ? { claimedByViewer } : {}) };
   }
 
   private async overlap(client: Pool | PoolClient, author: string, recipient: string) {
@@ -377,6 +398,7 @@ export class PilotService {
     const [given, received] = await Promise.all([
       this.db.pool.query(
         `SELECT ${ratingFields}, coalesce(d.name,u.name) AS name, u.id AS "personId",
+           CASE WHEN u.suspended_at IS NULL THEN u.avatar_url END AS "avatarUrl",
            (u.suspended_at IS NULL AND (${sharedWork("$1", "u.id")} OR ${overlapsPrivateDraft("$1", "u.id")})) AS "canOpenProfile"
          FROM ratings r JOIN users u ON u.id=r.recipient_id
          LEFT JOIN colleague_profiles p ON p.id=u.id AND p.shared=false
@@ -386,6 +408,7 @@ export class PilotService {
       ),
       this.db.pool.query(
         `SELECT ${ratingFields}, CASE WHEN r.anonymous THEN 'Anonymous colleague' ELSE u.name END AS name,
+            CASE WHEN NOT r.anonymous AND u.suspended_at IS NULL THEN u.avatar_url END AS "avatarUrl",
             (SELECT p.status FROM reports p WHERE p.rating_id = r.id
              ORDER BY p.created_at DESC, p.id DESC LIMIT 1) AS "reportStatus",
             (r.first_opened_at IS NOT NULL) AS opened

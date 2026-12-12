@@ -1,3 +1,4 @@
+import { Star } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { message, preparePrivateDraftRating } from "../utils/api";
@@ -24,8 +25,8 @@ export default function RatePrivateDraftButton({ id, name, directorySearch }: {
   }
 
   return <div>
-    <button className="pilot-button" type="button" disabled={pending} onClick={() => void openRating()}>
-      {pending ? "Opening rating…" : "Rate " + name}
+    <button className="pilot-button-secondary" type="button" aria-label={"Rate " + name} disabled={pending} onClick={() => void openRating()}>
+      <Star size={16} aria-hidden="true" />{pending ? "Opening…" : "Rate"}
     </button>
     {error && <p className="mt-2 text-sm text-red-800" role="alert">{error}</p>}
   </div>;
