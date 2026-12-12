@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Activity, BarChart3, FileUp, LifeBuoy, LogOut, Settings, ShieldCheck, Star, Users, type LucideIcon } from "lucide-react";
 import { BrowserRouter, NavLink, Route, Routes, useSearchParams } from "react-router-dom";
 import ErrorBoundary from "../components/ErrorBoundary";
@@ -6,7 +6,7 @@ import { AuthProvider, useAuth } from "../providers/AuthProvider";
 import PilotOperations from "../pages/PilotOperations";
 import Moderation from "../pages/Moderation";
 import { SupportRequests } from "../pages/Support";
-import { message, send, useResource } from "../utils/api";
+import { message, useResource } from "../utils/api";
 import ConnectionImports from "./ConnectionImports";
 
 type Trend = { day: string; users: number; ratings: number; errors: number };
@@ -116,20 +116,21 @@ const sections: { path: string; label: string; icon: LucideIcon }[] = [
 ];
 
 function Console() {
-  const { session, isLoading, error, logout } = useAuth();
-  const [params] = useSearchParams();
+  const { session, isLoading, error, loginAdmin, logout } = useAuth();
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const operator = session?.user.role === "operator";
 
-  async function signIn() {
+  async function signIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
     setBusy(true);
     setNotice("");
     try {
-      const { url } = await send<{ url: string }>("/auth/linkedin/start", "POST", {});
-      window.location.assign(url);
+      await loginAdmin(String(form.get("username")), String(form.get("password")));
     } catch (failure) {
       setNotice(message(failure));
+    } finally {
       setBusy(false);
     }
   }
@@ -170,14 +171,21 @@ function Console() {
     </div> : <main className="admin-login pilot-card">
       <h1 className="admin-title">Administration</h1>
       {isLoading ? <p className="mt-4" role="status">Checking your session…</p> : <>
-        <p className="mt-2 text-slate-600">Sign in with your E-ProRate operator account.</p>
-        <p role="alert" className="mt-3 text-red-800" hidden={!error && !notice && !params.has("error") && !session}>
-          {error || notice || (session || params.get("error") === "invite" ? "An operator account is required."
-            : params.get("error") === "suspended" ? "This account is suspended." : "LinkedIn sign-in failed. Try again.")}
-        </p>
-        {!session && <button className="pilot-button mt-4" disabled={busy} onClick={() => void signIn()}>
-          {busy ? "Opening LinkedIn…" : "Continue with LinkedIn"}
-        </button>}
+        <p className="mt-2 text-slate-600">Use your E-ProRate admin credentials.</p>
+        {(error || notice || session) && <p role="alert" className="mt-3 text-red-800">
+          {notice || error || "An operator account is required."}
+        </p>}
+        {!session && <form className="mt-5 space-y-4" onSubmit={signIn}>
+          <label className="block text-sm font-medium">Username
+            <input className="pilot-field mt-1" name="username" autoComplete="username" autoCapitalize="none"
+              spellCheck={false} maxLength={64} required disabled={busy} />
+          </label>
+          <label className="block text-sm font-medium">Password
+            <input className="pilot-field mt-1" name="password" type="password" autoComplete="current-password"
+              maxLength={256} required disabled={busy} />
+          </label>
+          <button className="pilot-button w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+        </form>}
       </>}
     </main>}
   </div>;

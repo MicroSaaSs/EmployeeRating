@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { BriefcaseBusiness, LayoutDashboard, LifeBuoy, LogOut, Settings, ShieldCheck, Star, UsersRound } from "lucide-react";
+import { BriefcaseBusiness, LayoutDashboard, LifeBuoy, LogOut, Settings, Star, UsersRound } from "lucide-react";
 import { useAuth } from "../../providers/AuthProvider";
 import { message } from "../../utils/api";
 import { Avatar, Brand } from "./Workspace";
@@ -42,10 +42,10 @@ export default function Header() {
       })}
     </nav>
     <nav aria-label="Support and administration" className="workspace-utilities">
-      {session?.user.role === "operator" && <>
-        <NavLink to="/moderation" className="workspace-nav-link"><ShieldCheck size={18} aria-hidden="true" /><span>Moderation</span></NavLink>
-        <NavLink to="/administration" className="workspace-nav-link"><Settings size={18} aria-hidden="true" /><span>Administration</span></NavLink>
-      </>}
+      {session?.user.role === "operator" &&
+        <a href={import.meta.env.VITE_ADMIN_APP_URL || "/administration"} className="workspace-nav-link">
+          <Settings size={18} aria-hidden="true" /><span>Administration</span>
+        </a>}
       <NavLink to="/support" className="workspace-nav-link"><LifeBuoy size={18} aria-hidden="true" /><span>Support</span></NavLink>
     </nav>
     <div className="workspace-account">

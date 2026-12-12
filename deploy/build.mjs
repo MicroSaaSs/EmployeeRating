@@ -8,6 +8,11 @@ if (!["client", "admin", "api"].includes(role)) {
 
 const directory = role === "api" ? "server" : "client";
 if (role === "admin") process.env.VITE_EPRORATE_ADMIN = "true";
+if (role === "client" && process.env.ADMIN_APP_URL) {
+  const adminUrl = new URL(process.env.ADMIN_APP_URL);
+  if (adminUrl.protocol !== "https:" || adminUrl.href !== adminUrl.origin + "/") throw new Error("Invalid ADMIN_APP_URL");
+  process.env.VITE_ADMIN_APP_URL = adminUrl.origin;
+}
 function npm(...args) {
   const result = spawnSync("npm", [...args, "--prefix", directory], { stdio: "inherit" });
   if (result.error) throw result.error;

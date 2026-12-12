@@ -21,13 +21,11 @@ export function adminOrigin() {
   return origin;
 }
 
-export function linkedInConfig(admin = false) {
+export function linkedInConfig() {
   const clientId = process.env.LINKEDIN_CLIENT_ID;
   const clientSecret = process.env.LINKEDIN_CLIENT_SECRET;
-  const origin = admin ? adminOrigin() : clientOrigin();
-  if (!origin) throw new Error("The administration app is unavailable");
-  const expected = origin + "/api/auth/linkedin/callback";
-  const redirectUri = admin ? expected : process.env.LINKEDIN_REDIRECT_URI || expected;
+  const expected = clientOrigin() + "/api/auth/linkedin/callback";
+  const redirectUri = process.env.LINKEDIN_REDIRECT_URI || expected;
   if (!clientId || !clientSecret || redirectUri !== expected) {
     throw new Error("LinkedIn OIDC credentials and a matching callback URL are required");
   }

@@ -6,6 +6,7 @@ const { Pool } = require("pg");
 const { AppModule } = require("../dist/app.module");
 const { configureApp } = require("../dist/main");
 const { AuthService, digest, newToken } = require("../dist/auth/auth.service");
+const { setAdminCredentials } = require("../dist/auth/admin-password");
 const { LinkedInService } = require("../dist/auth/linkedin.service");
 const { migrate } = require("../dist/database/migrate");
 const { Database } = require("../dist/database/database");
@@ -20,7 +21,13 @@ test("LinkedIn sign-up, invitation linking, private ratings and moderation", asy
   const connection = new URL(baseUrl);
   connection.searchParams.set("options", "-c search_path=" + schema);
   process.env.DATABASE_URL = connection.href;
-  process.env.CLIENT_APP_URL = origin;
+  const adminOrigin = "http://localhost:4041";
+  const proxy = randomBytes(32).toString("hex");
+  const adminProxy = randomBytes(32).toString("hex");
+  Object.assign(process.env, {
+    CLIENT_APP_URL: origin, ADMIN_APP_URL: adminOrigin, EPRORATE_HEROKU_ROLE: "api",
+    CLIENT_PROXY_SECRET: proxy, ADMIN_PROXY_SECRET: adminProxy,
+  });
   let app;
 
   try {
@@ -50,13 +57,14 @@ test("LinkedIn sign-up, invitation linking, private ratings and moderation", asy
     await app.listen(0, "127.0.0.1");
     const url = await app.getUrl();
 
-    async function api(path, { cookie, method = "GET", body, from = origin } = {}) {
+    async function api(path, { cookie, method = "GET", body, admin = false, from = admin ? adminOrigin : origin } = {}) {
       const response = await fetch(url + "/api" + path, {
         method,
         redirect: "manual",
         body: body && JSON.stringify(body),
         headers: {
           Origin: from,
+          "x-eprorate-proxy": admin ? adminProxy : proxy,
           ...(cookie && { Cookie: cookie }),
           ...(body && { "Content-Type": "application/json" }),
         },
@@ -158,8 +166,15 @@ test("LinkedIn sign-up, invitation linking, private ratings and moderation", asy
 
     const bob = await join("bob", "Bob Pilot", await invite());
     const other = await join("other", "Another Pilot", await invite());
-    const operator = await join("operator", "Pilot Operator", await invite("operator"));
-    assert.equal(operator.role, "operator");
+    const operatorMember = await join("operator", "Pilot Operator", await invite("operator"));
+    assert.equal(operatorMember.role, "operator");
+    assert.equal((await api("/pilot/metrics", operatorMember)).status, 403);
+    const username = "testoperator";
+    const password = "A password used for integration tests";
+    await setAdminCredentials(db, operatorMember, username, password);
+    const operatorLogin = await api("/auth/admin/login", { method: "POST", admin: true, body: { username, password } });
+    assert.equal(operatorLogin.status, 200);
+    const operator = { ...operatorLogin.json.user, cookie: cookieFrom(operatorLogin, "sid"), admin: true };
     assert.equal((await api("/moderation", alice)).status, 403);
     assert.equal((await api("/pilot/metrics", alice)).status, 403);
     assert.equal((await api("/pilot/invitations", { ...alice, method: "POST" })).status, 403);

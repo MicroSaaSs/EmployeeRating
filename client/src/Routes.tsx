@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes as RouterRoutes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes as RouterRoutes } from "react-router-dom";
 import ScrollToTop from "./components/ScrollToTop";
 import ErrorBoundary from "./components/ErrorBoundary";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -12,14 +12,16 @@ import MyRatingsDashboard from "./pages/my-ratings-dashboard";
 import WorkHistory from "./pages/WorkHistory";
 import ColleagueDrafts from "./pages/ColleagueDrafts";
 import BrowserImport from "./pages/BrowserImport";
-import Moderation from "./pages/Moderation";
-import PilotOperations from "./pages/PilotOperations";
 import NotFound from "./pages/NotFound";
 import { AuthProvider } from "./providers/AuthProvider";
 
-function LegacyAdministration() {
-  const { search } = useLocation();
-  return <Navigate to={{ pathname: "/administration", search }} replace />;
+function AdminSignInLink() {
+  const adminUrl = import.meta.env.VITE_ADMIN_APP_URL;
+  return <main className="pilot-main">
+    <h1 className="text-2xl font-semibold">Administration</h1>
+    <p className="mt-2 text-slate-600">Sign in to E-ProRate Admin with your administrator credentials.</p>
+    {adminUrl && <a className="pilot-button mt-4" href={adminUrl}>Open E-ProRate Admin</a>}
+  </main>;
 }
 
 export default function Routes() {
@@ -45,9 +47,9 @@ export default function Routes() {
               <Route path="/professional-profile" element={<Navigate to="/professional-search-discovery" replace />} />
               <Route path="/rate-professional" element={<Navigate to="/professional-search-discovery" replace />} />
               <Route path="/my-ratings-dashboard" element={<MyRatingsDashboard />} />
-              <Route path="/moderation" element={<Moderation />} />
-              <Route path="/administration" element={<PilotOperations />} />
-              <Route path="/pilot-operations" element={<LegacyAdministration />} />
+              <Route path="/moderation" element={<AdminSignInLink />} />
+              <Route path="/administration" element={<AdminSignInLink />} />
+              <Route path="/pilot-operations" element={<AdminSignInLink />} />
             </Route>
             <Route path="*" element={<NotFound />} />
           </RouterRoutes>

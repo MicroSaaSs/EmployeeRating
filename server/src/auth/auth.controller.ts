@@ -1,8 +1,8 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Post, Query, Req, Res, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, NotFoundException, Post, Query, Req, Res, ServiceUnavailableException } from "@nestjs/common";
 import type { CookieOptions, Request, Response } from "express";
-import { adminOrigin, clientOrigin } from "../config";
+import { clientOrigin } from "../config";
 import { Database } from "../database/database";
-import { AccountSuspendedException, AuthService, attemptMinutes, digest, sessionHours } from "./auth.service";
+import { AccountSuspendedException, AuthService, adminSessionHours, attemptMinutes, digest, sessionHours } from "./auth.service";
 
 const attemptCookie = "oauth_browser";
 const cookie = (path: string, origin = clientOrigin()): CookieOptions => ({
@@ -19,10 +19,11 @@ export class AuthController {
   @Post("linkedin/start")
   @HttpCode(200)
   async start(@Body("invite") invite: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    if (res.locals.admin === true) throw new NotFoundException();
     await this.db.limit("oauth:" + digest(req.ip || "unknown"), 30);
     let attempt;
     try {
-      attempt = await this.auth.start(invite, res.locals.admin === true);
+      attempt = await this.auth.start(invite);
     } catch (error) {
       if (error instanceof BadRequestException) throw error;
       throw new ServiceUnavailableException("LinkedIn sign-in is unavailable. Try again later.");
@@ -40,18 +41,29 @@ export class AuthController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    const admin = res.locals.admin === true;
-    const origin = (admin ? adminOrigin() : clientOrigin())!;
+    if (res.locals.admin === true) throw new NotFoundException();
+    const origin = clientOrigin();
     try {
-      const { session, colleagueProfileId } = await this.auth.complete(code, state, req.cookies?.[attemptCookie], req.cookies?.sid, admin);
+      const { session, colleagueProfileId } = await this.auth.complete(code, state, req.cookies?.[attemptCookie], req.cookies?.sid);
       res.clearCookie(attemptCookie, cookie("/api/auth/linkedin", origin));
       res.cookie("sid", session, { ...cookie("/", origin), maxAge: sessionHours * 3_600_000 });
-      return res.redirect(303, origin + (admin ? "/" : colleagueProfileId ? "/professionals/" + colleagueProfileId + "?claim=1" : "/dashboard-home"));
+      return res.redirect(303, origin + (colleagueProfileId ? "/professionals/" + colleagueProfileId + "?claim=1" : "/dashboard-home"));
     } catch (error) {
       const reason = error instanceof AccountSuspendedException ? "suspended"
         : error instanceof ForbiddenException ? "invite" : "signin";
-      return res.redirect(303, origin + (admin ? "/?error=" : "/login-register?error=") + reason);
+      return res.redirect(303, origin + "/login-register?error=" + reason);
     }
+  }
+
+  @Post("admin/login")
+  @HttpCode(200)
+  async adminLogin(@Body("username") username: unknown, @Body("password") password: unknown, @Req() req: Request,
+    @Res({ passthrough: true }) res: Response) {
+    if (res.locals.admin !== true) throw new NotFoundException();
+    const { user, session } = await this.auth.adminLogin(username, password, req.ip || "unknown", req.cookies?.sid);
+    res.locals.operatorId = user.id;
+    res.cookie("sid", session, { ...cookie("/", res.locals.appOrigin), maxAge: adminSessionHours * 3_600_000 });
+    return { user };
   }
 
   @Get("session")

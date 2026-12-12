@@ -7,6 +7,7 @@ type AuthContextValue = {
   session: Session | null;
   isLoading: boolean;
   error: string;
+  loginAdmin: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 };
 
@@ -31,12 +32,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  async function loginAdmin(username: string, password: string) {
+    const session = await send<Session>("/auth/admin/login", "POST", { username, password });
+    setError("");
+    setSession(session);
+  }
+
   async function logout() {
     await send("/auth/logout", "POST");
     setSession(null);
   }
 
-  return <AuthContext.Provider value={{ session, isLoading, error, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ session, isLoading, error, loginAdmin, logout }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

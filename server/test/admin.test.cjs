@@ -4,12 +4,13 @@ const { test } = require("node:test");
 const { Test } = require("@nestjs/testing");
 const { Pool } = require("pg");
 const { AppModule } = require("../dist/app.module");
+const { setAdminCredentials } = require("../dist/auth/admin-password");
 const { LinkedInService } = require("../dist/auth/linkedin.service");
 const { Database } = require("../dist/database/database");
 const { migrate } = require("../dist/database/migrate");
 const { configureApp } = require("../dist/main");
 
-test("admin sign-in is isolated and connection imports are private and retryable", async () => {
+test("password-only admin sign-in is isolated and imports are private and retryable", async () => {
   const base = process.env.DATABASE_URL;
   assert.ok(base);
   const pool = new Pool({ connectionString: base });
@@ -58,23 +59,35 @@ test("admin sign-in is isolated and connection imports are private and retryable
     function complete(client, identity, { state, cookie }) {
       return api(client, "/auth/linkedin/callback?code=" + identity + "&state=" + state, { cookie });
     }
-    assert.equal((await api(member, "/auth/linkedin/start", { method: "POST", body: {}, origin: admin.origin })).status, 403);
-    const attempt = await begin(admin);
-    const crossed = await complete(member, "operator", attempt);
-    assert.match(crossed.headers.get("location"), /error=signin/);
-    const operatorSignIn = await complete(admin, "operator", attempt);
-    assert.equal(operatorSignIn.headers.get("location"), admin.origin + "/");
-    const cookie = readCookie(operatorSignIn, "sid");
+    const username = "admin.test";
+    const password = "A local-only test password";
+    const operatorId = await setAdminCredentials(db, { name: "Demo operator" }, username, password);
+    const passwordLogin = (client, input = { username, password }, origin) =>
+      api(client, "/auth/admin/login", { method: "POST", body: input, origin });
+
+    assert.equal((await api(admin, "/auth/linkedin/start", { method: "POST", body: {} })).status, 404);
+    assert.equal((await api(admin, "/auth/linkedin/callback")).status, 404);
+    assert.equal((await passwordLogin(member)).status, 404);
+    assert.equal((await passwordLogin(admin, { username, password }, member.origin)).status, 403);
+    const denied = await passwordLogin(admin, { username, password: "This password is wrong" });
+    const unknown = await passwordLogin(admin, { username: "unknown", password });
+    assert.equal(denied.status, 401);
+    assert.equal(unknown.status, 401);
+    assert.deepEqual(await denied.json(), await unknown.json());
+    assert.equal(readCookie(denied, "sid"), undefined);
+
+    const authenticated = await passwordLogin(admin, { username: " Admin.Test ", password });
+    assert.equal(authenticated.status, 200);
+    assert.equal((await authenticated.json()).user.id, operatorId);
+    const cookie = readCookie(authenticated, "sid");
     assert.ok(cookie);
     assert.equal((await api(member, "/auth/session", { cookie })).status, 204);
     assert.equal((await api(admin, "/auth/session", { cookie })).status, 200);
-    for (const identity of ["participant", "unknown"]) {
-      const denied = await complete(admin, identity, await begin(admin));
-      assert.equal(denied.headers.get("location"), admin.origin + "/?error=invite");
-      assert.equal(readCookie(denied, "sid"), undefined);
-    }
-    assert.equal((await db.pool.query("SELECT count(*)::int AS count FROM users")).rows[0].count, 2);
 
+    const operatorMemberSignIn = await complete(member, "operator", await begin(member));
+    const operatorMember = readCookie(operatorMemberSignIn, "sid");
+    assert.equal((await api(member, "/pilot/metrics", { cookie: operatorMember })).status, 403);
+    assert.equal((await api(admin, "/auth/session", { cookie: operatorMember })).status, 204);
     const participantSignIn = await complete(member, "participant", await begin(member));
     const participant = readCookie(participantSignIn, "sid");
     const profileUrl = "https://www.linkedin.com/in/example-connection/";
@@ -100,6 +113,14 @@ test("admin sign-in is isolated and connection imports are private and retryable
     const logged = await (await api(admin, "/admin/events?kind=admin_action", { cookie })).json();
     assert.ok(logged.events.some(event => event.route === "/api/admin/connection-imports/:id" && event.status === 200));
     assert.equal((await (await api(admin, "/admin/trends?days=7", { cookie })).json()).length, 7);
+    await setAdminCredentials(db, { id: operatorId }, username, "A rotated test password");
+    assert.equal((await api(admin, "/auth/session", { cookie })).status, 204);
+    assert.equal((await passwordLogin(admin)).status, 401);
+    const rotated = await passwordLogin(admin, { username, password: "A rotated test password" });
+    const newCookie = readCookie(rotated, "sid");
+    assert.equal(rotated.status, 200);
+    assert.equal((await api(admin, "/auth/logout", { method: "POST", cookie: newCookie })).status, 204);
+    assert.equal((await api(admin, "/auth/session", { cookie: newCookie })).status, 204);
   } finally {
     await app?.close();
     await pool.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE");

@@ -111,8 +111,15 @@ Local development runs through Vite and the local API. Production runs on two He
 The separate admin frontend uses the existing API and database. It shows daily account and rating activity, the support inbox, API 5xx responses, and operator actions. Error events contain the route template, status, and duration. Heroku router and dyno logs remain in Heroku.
 
 - Configure `e-prorate-admin` with `EPRORATE_HEROKU_ROLE=admin`, `ADMIN_APP_URL=https://e-prorate-admin-ac8ef411028d.herokuapp.com`, and `API_UPSTREAM_URL` matching the member client's API origin. Set the same `ADMIN_APP_URL` on `e-prorate-api`. Generate a separate 32-byte hex `ADMIN_PROXY_SECRET` shared by the admin and API apps.
-- Register `https://e-prorate-admin-ac8ef411028d.herokuapp.com/api/auth/linkedin/callback` on the existing LinkedIn app under **Auth → Authorized redirect URLs**. Keep the existing member callback. Login to the admin app requires an existing operator account.
-- Enable `http-router-no-log-query` on the admin app. Deploy the API first so migration `016_admin_operations.sql` is applied. The `prune` command removes API error and admin action records older than 90 days when run.
+- Set the same public `ADMIN_APP_URL` on the member frontend so its Administration link opens the admin app. LinkedIn OAuth is used by the member site. The admin app accepts operator usernames and passwords created by a Heroku operator.
+- Enable `http-router-no-log-query` on the admin app. Deploy the API first so migrations `016_admin_operations.sql` and `017_admin_passwords.sql` are applied. The `prune` command removes API error and admin action records older than 90 days when run.
+
+To create a dedicated administrator, run the first command in an interactive terminal. To give an existing active operator admin credentials or change an admin password, use the second command. Both commands prompt for a password with input hidden.
+
+```sh
+heroku run --app e-prorate-api -- 'cd server && node dist/cli.js admin-create USERNAME "Display name"'
+heroku run --app e-prorate-api -- 'cd server && node dist/cli.js admin-password OPERATOR_ID USERNAME'
+```
 
 ### Import LinkedIn connections
 
