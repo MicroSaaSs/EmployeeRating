@@ -2,10 +2,12 @@ import express from "express";
 import { existsSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const upstream = new URL(process.env.API_UPSTREAM_URL);
-const clientOrigin = new URL(process.env.CLIENT_APP_URL);
+const admin = process.env.EPRORATE_HEROKU_ROLE === "admin";
+const clientOrigin = new URL(admin ? process.env.ADMIN_APP_URL : process.env.CLIENT_APP_URL);
 const production = process.env.NODE_ENV === "production";
 for (const url of [upstream, clientOrigin]) {
   if (url.href !== url.origin + "/" ||
@@ -15,11 +17,11 @@ for (const url of [upstream, clientOrigin]) {
 }
 if (upstream.origin === clientOrigin.origin) throw new Error("The API must have its own origin");
 
-const secret = process.env.CLIENT_PROXY_SECRET;
-if (!/^[a-f0-9]{64}$/.test(secret ?? "")) throw new Error("Invalid CLIENT_PROXY_SECRET");
+const secret = admin ? process.env.ADMIN_PROXY_SECRET : process.env.CLIENT_PROXY_SECRET;
+if (!/^[a-f0-9]{64}$/.test(secret ?? "")) throw new Error("Invalid API proxy secret");
 
-const dist = fileURLToPath(new URL("../client/build/", import.meta.url));
-const index = fileURLToPath(new URL("../client/build/index.html", import.meta.url));
+const dist = process.env.CLIENT_DIST || fileURLToPath(new URL("../client/build/", import.meta.url));
+const index = resolve(dist, "index.html");
 if (!existsSync(index)) throw new Error("The production client build is missing");
 
 const app = express();

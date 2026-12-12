@@ -1,13 +1,13 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Post, Query, Req, Res, ServiceUnavailableException } from "@nestjs/common";
 import type { CookieOptions, Request, Response } from "express";
-import { clientOrigin } from "../config";
+import { adminOrigin, clientOrigin } from "../config";
 import { Database } from "../database/database";
 import { AccountSuspendedException, AuthService, attemptMinutes, digest, sessionHours } from "./auth.service";
 
 const attemptCookie = "oauth_browser";
-const cookie = (path: string): CookieOptions => ({
+const cookie = (path: string, origin = clientOrigin()): CookieOptions => ({
   httpOnly: true,
-  secure: clientOrigin().startsWith("https:"),
+  secure: origin.startsWith("https:"),
   sameSite: "lax",
   path,
 });
@@ -22,13 +22,13 @@ export class AuthController {
     await this.db.limit("oauth:" + digest(req.ip || "unknown"), 30);
     let attempt;
     try {
-      attempt = await this.auth.start(invite);
+      attempt = await this.auth.start(invite, res.locals.admin === true);
     } catch (error) {
       if (error instanceof BadRequestException) throw error;
       throw new ServiceUnavailableException("LinkedIn sign-in is unavailable. Try again later.");
     }
     res.cookie(attemptCookie, attempt.browser, {
-      ...cookie("/api/auth/linkedin"), maxAge: attemptMinutes * 60_000,
+      ...cookie("/api/auth/linkedin", res.locals.appOrigin), maxAge: attemptMinutes * 60_000,
     });
     return { url: attempt.url };
   }
@@ -40,16 +40,17 @@ export class AuthController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    const origin = clientOrigin();
+    const admin = res.locals.admin === true;
+    const origin = (admin ? adminOrigin() : clientOrigin())!;
     try {
-      const { session, colleagueProfileId } = await this.auth.complete(code, state, req.cookies?.[attemptCookie], req.cookies?.sid);
-      res.clearCookie(attemptCookie, cookie("/api/auth/linkedin"));
-      res.cookie("sid", session, { ...cookie("/"), maxAge: sessionHours * 3_600_000 });
-      return res.redirect(303, origin + (colleagueProfileId ? "/professionals/" + colleagueProfileId + "?claim=1" : "/dashboard-home"));
+      const { session, colleagueProfileId } = await this.auth.complete(code, state, req.cookies?.[attemptCookie], req.cookies?.sid, admin);
+      res.clearCookie(attemptCookie, cookie("/api/auth/linkedin", origin));
+      res.cookie("sid", session, { ...cookie("/", origin), maxAge: sessionHours * 3_600_000 });
+      return res.redirect(303, origin + (admin ? "/" : colleagueProfileId ? "/professionals/" + colleagueProfileId + "?claim=1" : "/dashboard-home"));
     } catch (error) {
       const reason = error instanceof AccountSuspendedException ? "suspended"
         : error instanceof ForbiddenException ? "invite" : "signin";
-      return res.redirect(303, origin + "/login-register?error=" + reason);
+      return res.redirect(303, origin + (admin ? "/?error=" : "/login-register?error=") + reason);
     }
   }
 
@@ -62,7 +63,7 @@ export class AuthController {
   @Post("logout")
   @HttpCode(204)
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    await this.auth.logout(req.cookies?.sid);
-    res.clearCookie("sid", cookie("/"));
+    await this.auth.logout(req.cookies?.sid, res.locals.admin === true);
+    res.clearCookie("sid", cookie("/", res.locals.appOrigin));
   }
 }

@@ -1,0 +1,119 @@
+.admin-shell {
+  min-height: 100vh;
+}
+.admin-header {
+  color: #f6f7ff;
+  background: #151934;
+}
+.admin-header-inner {
+  max-width: 90rem;
+  margin: 0 auto;
+  padding: 0.75rem clamp(1rem, 3vw, 2rem);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+.admin-brand, .admin-signout {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.5rem;
+}
+.admin-brand {
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.admin-signout {
+  justify-content: center;
+  width: 44px;
+  border-radius: 0.5rem;
+}
+.admin-signout:hover {
+  background: #313b6d;
+}
+.admin-body {
+  max-width: 90rem;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+  padding: clamp(1rem, 3vw, 2rem);
+  gap: clamp(1rem, 3vw, 2rem);
+  align-items: start;
+}
+.admin-navigation {
+  display: grid;
+  gap: 0.25rem;
+}
+.admin-navigation a {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  border-radius: 0.625rem;
+  padding: 0.625rem 0.875rem;
+  min-height: 44px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.admin-navigation svg, .admin-brand svg {
+  flex: none;
+}
+.admin-navigation a:hover, .admin-navigation a[aria-current="page"] {
+  background: #e4e8fc;
+  color: #292f88;
+}
+.admin-content > .pilot-main {
+  width: 100%;
+  padding: 0;
+}
+.admin-title {
+  font-size: clamp(1.75rem, 3vw, 2.5rem);
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+.admin-chart {
+  height: 7rem;
+  display: flex;
+  gap: 2px;
+  margin-top: 1rem;
+  border-bottom: 1px solid #c7d1eb;
+}
+.admin-chart-column {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+}
+.admin-chart-column span {
+  display: block;
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+  background: #414fb0;
+}
+.admin-chart-column:hover span {
+  background: #252a77;
+}
+.admin-table {
+  width: 100%;
+  text-align: left;
+  font-size: 0.875rem;
+}
+.admin-table th, .admin-table td {
+  padding: 0.75rem;
+  white-space: nowrap;
+  border-bottom: 1px solid #dbe1ef;
+}
+.admin-login {
+  max-width: 30rem;
+  margin: clamp(2rem, 10vh, 6rem) auto;
+  width: calc(100% - 2rem);
+}
+@media (max-width: 760px) {
+  .admin-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-navigation {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  }
+}

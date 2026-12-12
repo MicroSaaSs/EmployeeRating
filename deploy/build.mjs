@@ -2,11 +2,12 @@ import { spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
 
 const role = process.env.EPRORATE_HEROKU_ROLE;
-if (role !== "client" && role !== "api") {
-  throw new Error("EPRORATE_HEROKU_ROLE must be client or api");
+if (!["client", "admin", "api"].includes(role)) {
+  throw new Error("EPRORATE_HEROKU_ROLE must be client, admin, or api");
 }
 
-const directory = role === "client" ? "client" : "server";
+const directory = role === "api" ? "server" : "client";
+if (role === "admin") process.env.VITE_EPRORATE_ADMIN = "true";
 function npm(...args) {
   const result = spawnSync("npm", [...args, "--prefix", directory], { stdio: "inherit" });
   if (result.error) throw result.error;

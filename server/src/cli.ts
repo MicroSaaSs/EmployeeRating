@@ -1,10 +1,55 @@
+import { stat, readFile } from "node:fs/promises";
+import { AdminService, connectionBatch } from "./admin.service";
+import { object } from "./pilot/inputs";
 import { Database } from "./database/database";
 import { migrate } from "./database/migrate";
 import { linkCompanyName } from "./pilot/companies";
 import { PilotOperationsService } from "./pilot/operations.service";
 
+async function importConnections(operatorId: string, path: string, apply: boolean) {
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(operatorId)) throw new Error("Use an operator account ID.");
+  const file = await stat(path);
+  if (file.size > 50_000_000) throw new Error("Migration file exceeds 50 MB.");
+  const manifest = object(JSON.parse(await readFile(path, "utf8")));
+  if (!Array.isArray(manifest.batches) || !manifest.batches.length || manifest.batches.length > 1_000) {
+    throw new Error("Choose a migration file downloaded from Connection imports.");
+  }
+  const ids = new Set<string>();
+  const batches = manifest.batches.map(raw => {
+    const batch = object(raw);
+    if (typeof batch.id !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(batch.id)) {
+      throw new Error("Invalid migration batch ID.");
+    }
+    if (ids.has(batch.id)) throw new Error("Duplicate migration batch ID.");
+    ids.add(batch.id);
+    return { id: batch.id, entries: connectionBatch(batch.entries) };
+  });
+  if (!apply) {
+    const submitted = batches.reduce((sum, batch) => sum + batch.entries.length, 0);
+    console.log(`Validated ${submitted} profiles in ${batches.length} batches. Use --apply to save private drafts.`);
+    return;
+  }
+
+  const db = new Database();
+  try {
+    const admin = new AdminService(db);
+    for (const batch of batches) {
+      const result = await admin.importConnections(operatorId, batch.id, batch.entries, "CLI");
+      console.log(JSON.stringify({ batch: batch.id, ...result }));
+    }
+  } finally {
+    await db.onApplicationShutdown();
+  }
+}
+
 async function run() {
-  const [action, value, secondValue] = process.argv.slice(2);
+  const [action, value, secondValue, flag] = process.argv.slice(2);
+  if (action === "import-connections") {
+    if (!value || !secondValue || (flag && flag !== "--apply")) {
+      throw new Error("Usage: import-connections <operator-id> <file> [--apply]");
+    }
+    return importConnections(value, secondValue, flag === "--apply");
+  }
   const db = new Database();
   const operations = new PilotOperationsService(db);
   try {
@@ -27,11 +72,12 @@ async function run() {
         await client.query("DELETE FROM sessions WHERE expires_at <= now()");
         await client.query("DELETE FROM oauth_attempts WHERE expires_at <= now()");
         await client.query("DELETE FROM invites WHERE expires_at <= now()");
+        await client.query("DELETE FROM operations_events WHERE created_at < now() - interval '90 days'");
         await client.query("DELETE FROM rate_limits WHERE window_start < now() - interval '1 day'");
       });
-      console.log("Expired authentication and rate-limit records removed.");
+      console.log("Expired authentication, rate-limit and operations records removed.");
     } else {
-      throw new Error("Usage: migrate | invite [--operator] | remove-account <user-id> | link-company-name <canonical-name> <alias> | metrics | prune");
+      throw new Error("Usage: migrate | invite [--operator] | remove-account <user-id> | link-company-name <canonical-name> <alias> | metrics | import-connections <operator-id> <file> [--apply] | prune");
     }
   } finally {
     await db.onApplicationShutdown();

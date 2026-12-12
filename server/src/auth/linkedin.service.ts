@@ -27,8 +27,8 @@ function linkedInAvatarUrl(value: unknown): string | null {
 export class LinkedInService {
   private readonly logger = new Logger(LinkedInService.name);
 
-  authorizationUrl(state: string) {
-    const { clientId, redirectUri } = linkedInConfig();
+  authorizationUrl(state: string, admin = false) {
+    const { clientId, redirectUri } = linkedInConfig(admin);
     const url = new URL("/oauth/v2/authorization", linkedInOrigin);
     url.search = new URLSearchParams({
       response_type: "code",
@@ -40,8 +40,8 @@ export class LinkedInService {
     return url.toString();
   }
 
-  async verify(code: string): Promise<MemberIdentity> {
-    const { clientId, clientSecret, redirectUri } = linkedInConfig();
+  async verify(code: string, admin = false): Promise<MemberIdentity> {
+    const { clientId, clientSecret, redirectUri } = linkedInConfig(admin);
     const response = await fetch(new URL("/oauth/v2/accessToken", linkedInOrigin), {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },

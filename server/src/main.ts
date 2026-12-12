@@ -6,8 +6,9 @@ import express from "express";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { AdminService } from "./admin.service";
 import { AppModule } from "./app.module";
-import { clientOrigin, linkedInConfig } from "./config";
+import { adminOrigin, clientOrigin, linkedInConfig } from "./config";
 
 export function configureApp(app: NestExpressApplication) {
   const origin = clientOrigin();
@@ -17,6 +18,14 @@ export function configureApp(app: NestExpressApplication) {
     throw new Error("Invalid CLIENT_PROXY_SECRET");
   }
   const hash = (value: string) => createHash("sha256").update(value).digest();
+  const adminUrl = adminOrigin();
+  const adminSecret = process.env.ADMIN_PROXY_SECRET;
+  if (adminUrl && (!apiOnly || !/^[a-f0-9]{64}$/.test(adminSecret || "") || adminSecret === secret)) {
+    throw new Error("Administration requires a separate ADMIN_PROXY_SECRET and API deployment");
+  }
+  const adminDigest = adminUrl && adminSecret ? hash(adminSecret) : undefined;
+  const operations = app.get(AdminService);
+  const operationsLogger = new Logger("Operations");
   const proxyDigest = apiOnly && secret ? hash(secret) : undefined;
   const dist = resolve(process.env.CLIENT_DIST || "../client/build");
   const index = resolve(dist, "index.html");
@@ -49,14 +58,31 @@ export function configureApp(app: NestExpressApplication) {
     if (/^\/api(?:\/|$)/i.test(req.path)) {
       res.set("Cache-Control", "no-store");
       const publicHealth = ["GET", "HEAD"].includes(req.method) && req.path === "/api/health";
-      if (proxyDigest && !publicHealth && !timingSafeEqual(proxyDigest, hash(req.get("x-eprorate-proxy") || ""))) {
+      const presented = hash(req.get("x-eprorate-proxy") || "");
+      const admin = Boolean(adminDigest && timingSafeEqual(adminDigest, presented));
+      if (proxyDigest && !publicHealth && !admin && !timingSafeEqual(proxyDigest, presented)) {
         res.status(403).json({ message: "Use the E-ProRate client to access the API." });
         return;
       }
-      if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && req.get("origin") !== origin) {
+      const source = admin ? adminUrl : origin;
+      res.locals.admin = admin;
+      res.locals.appOrigin = source;
+      const safeMethod = ["GET", "HEAD", "OPTIONS"].includes(req.method);
+      if (!safeMethod && req.get("origin") !== source) {
         res.status(403).json({ message: "This request must come from E-ProRate." });
         return;
       }
+      const started = performance.now();
+      res.once("finish", () => {
+        const actor: string | undefined = res.locals.operatorId;
+        const path = req.route?.path;
+        const route = typeof path === "string" && /^\/api\/[a-zA-Z0-9_/:.-]{1,150}$/.test(path)
+          ? path : "/api";
+        const imported = route === "/api/admin/connection-imports/:id" && res.statusCode === 200;
+        const kind = res.statusCode >= 500 ? "error" : !safeMethod && actor && !imported ? "admin_action" : undefined;
+        if (kind) void operations.record(kind, actor, route, req.method, res.statusCode,
+          Math.round(performance.now() - started)).catch(() => operationsLogger.warn("Could not save an operations event."));
+      });
     }
     next();
   });

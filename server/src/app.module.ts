@@ -9,10 +9,12 @@ import { PilotService } from "./pilot/pilot.service";
 import { ColleagueDraftsService } from "./pilot/colleague-drafts.service";
 import { ColleagueProfilesService } from "./pilot/colleague-profiles.service";
 import { SupportController } from "./support.controller";
+import { AdminController } from "./admin.controller";
+import { AdminService } from "./admin.service";
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, AuthModule],
-  controllers: [AppController, PilotController, SupportController],
-  providers: [PilotService, PilotOperationsService, ColleagueDraftsService, ColleagueProfilesService],
+  controllers: [AppController, PilotController, SupportController, AdminController],
+  providers: [PilotService, PilotOperationsService, ColleagueDraftsService, ColleagueProfilesService, AdminService],
 })
 export class AppModule {}

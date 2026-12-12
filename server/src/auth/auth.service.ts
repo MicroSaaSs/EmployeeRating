@@ -27,34 +27,35 @@ export class AccountSuspendedException extends ForbiddenException {
 export class AuthService {
   constructor(private readonly db: Database, private readonly linkedIn: LinkedInService) {}
 
-  async start(invite: unknown) {
+  async start(invite: unknown, admin = false) {
+    if (admin && invite !== undefined) throw new BadRequestException("Use your operator account to sign in.");
     if (invite !== undefined && !isToken(invite)) throw new BadRequestException("This invitation link is invalid.");
     const state = newToken();
     const browser = newToken();
-    const url = this.linkedIn.authorizationUrl(state);
+    const url = this.linkedIn.authorizationUrl(state, admin);
     await this.db.pool.query(
       `WITH started AS (
-         INSERT INTO oauth_attempts (state_digest, browser_digest, invite_digest, expires_at, counted)
-         VALUES ($1, $2, $3, now() + $4 * interval '1 minute', true)
+         INSERT INTO oauth_attempts (state_digest, browser_digest, invite_digest, expires_at, counted, admin)
+         VALUES ($1, $2, $3, now() + $4 * interval '1 minute', NOT $5::boolean, $5)
        )
-       UPDATE pilot_activity_counts SET sign_ins_started = sign_ins_started + 1 WHERE id`,
-      [digest(state), digest(browser), invite ? digest(invite) : null, attemptMinutes],
+       UPDATE pilot_activity_counts SET sign_ins_started = sign_ins_started + 1 WHERE id AND NOT $5::boolean`,
+      [digest(state), digest(browser), invite ? digest(invite) : null, attemptMinutes, admin],
     );
     return { url, browser };
   }
 
-  async complete(code: unknown, state: unknown, browser: unknown, previousSession: unknown) {
+  async complete(code: unknown, state: unknown, browser: unknown, previousSession: unknown, admin = false) {
     if (typeof code !== "string" || !code || code.length > 4096 || !isToken(state) || !isToken(browser)) {
       throw new BadRequestException("This sign-in attempt is invalid.");
     }
     const { rows } = await this.db.pool.query<{ invite_digest: string | null; counted: boolean }>(
-      `DELETE FROM oauth_attempts WHERE state_digest = $1 AND browser_digest = $2 AND expires_at > now()
-       RETURNING invite_digest, counted`, [digest(state), digest(browser)],
+      `DELETE FROM oauth_attempts WHERE state_digest = $1 AND browser_digest = $2 AND expires_at > now() AND admin = $3
+       RETURNING invite_digest, counted`, [digest(state), digest(browser), admin],
     );
     const attempt = rows[0];
     if (!attempt) throw new BadRequestException("This sign-in attempt expired or was already used.");
 
-    const identity = await this.linkedIn.verify(code);
+    const identity = await this.linkedIn.verify(code, admin);
     const session = newToken();
     const colleagueProfileId = await this.db.transaction(async (client) => {
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [identity.issuer + ":" + identity.subject]);
@@ -63,6 +64,7 @@ export class AuthService {
         [identity.issuer, identity.subject],
       );
       if (existing?.suspended_at) throw new AccountSuspendedException();
+      if (admin && existing?.role !== "operator") throw new ForbiddenException("An operator account is required.");
 
       type ActiveInvite = Pick<SessionUser, "id" | "role"> & { colleague_profile_id: string | null };
       let invitation: ActiveInvite | undefined;
@@ -91,10 +93,10 @@ export class AuthService {
       if (invitation) {
         await client.query("UPDATE invites SET redeemed_at = now(), redeemed_by = $2 WHERE id = $1", [invitation.id, userId]);
       }
-      if (isToken(previousSession)) await client.query("DELETE FROM sessions WHERE digest = $1", [digest(previousSession)]);
+      if (isToken(previousSession)) await client.query("DELETE FROM sessions WHERE digest = $1 AND admin = $2", [digest(previousSession), admin]);
       await client.query(
-        "INSERT INTO sessions (digest, user_id, expires_at) VALUES ($1, $2, now() + $3 * interval '1 hour')",
-        [digest(session), userId, sessionHours],
+        "INSERT INTO sessions (digest, user_id, expires_at, admin) VALUES ($1, $2, now() + $3 * interval '1 hour', $4)",
+        [digest(session), userId, sessionHours, admin],
       );
       await client.query(
         `UPDATE pilot_activity_counts SET sign_ins_completed = sign_ins_completed + $1,
@@ -111,7 +113,8 @@ export class AuthService {
     if (!isToken(session)) return undefined;
     const { rows } = await this.db.pool.query<Pick<SessionUser, "id" | "name" | "role"> & { avatarUrl: string | null }>(
       `SELECT u.id, u.name, u.role, u.avatar_url AS "avatarUrl" FROM sessions s JOIN users u ON u.id = s.user_id
-       WHERE s.digest = $1 AND s.expires_at > now() AND u.suspended_at IS NULL`, [digest(session)],
+       WHERE s.digest = $1 AND s.expires_at > now() AND u.suspended_at IS NULL AND s.admin = $2
+         AND (NOT s.admin OR u.role = 'operator')`, [digest(session), req.res?.locals.admin === true],
     );
     const user = rows[0];
     if (!user) return undefined;
@@ -128,10 +131,11 @@ export class AuthService {
   async requireOperator(req: Request): Promise<SessionUser> {
     const user = await this.requireUser(req);
     if (user.role !== "operator") throw new ForbiddenException();
+    if (req.res) req.res.locals.operatorId = user.id;
     return user;
   }
 
-  async logout(session: unknown) {
-    if (isToken(session)) await this.db.pool.query("DELETE FROM sessions WHERE digest = $1", [digest(session)]);
+  async logout(session: unknown, admin = false) {
+    if (isToken(session)) await this.db.pool.query("DELETE FROM sessions WHERE digest = $1 AND admin = $2", [digest(session), admin]);
   }
 }

@@ -18,6 +18,7 @@ export class ColleagueDraftsService {
   async list(ownerId: string) {
     const { rows } = await this.db.pool.query(
       `SELECT d.id, d.name, d.linkedin_profile_url AS "linkedinProfileUrl", d.history,
+        d.imported_company AS "importedCompany", d.imported_title AS "importedTitle",
         ARRAY(
           SELECT (r.position - 1)::integer
           FROM (${draftWorkEntries("d.history")}) r

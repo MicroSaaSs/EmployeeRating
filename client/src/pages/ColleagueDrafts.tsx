@@ -15,6 +15,8 @@ interface Draft {
   name: string;
   linkedinProfileUrl: string;
   history: Array<{ company: string; title: string; start: string; end: string | null }>;
+  importedCompany?: string | null;
+  importedTitle?: string | null;
   overlappingRoleIndexes?: number[];
   canEdit?: boolean;
   invitationId?: string | null;
@@ -340,6 +342,9 @@ function ColleagueDrafts({ embedded = false, initialUrl = "", sharedDraft }: {
             </div>
             {!!draft.overlappingRoleIndexes?.length && <RatePrivateDraftButton id={draft.id} name={draft.name} />}
           </div>
+          {(draft.importedCompany || draft.importedTitle) && <p className="mt-2 text-sm text-slate-600">
+            {[draft.importedTitle, draft.importedCompany].filter(Boolean).join(" · ")} · From Connections export
+          </p>}
           <a className="pilot-link mt-3 inline-flex items-center gap-2 text-sm" href={draft.linkedinProfileUrl} rel="noreferrer" target="_blank">
             <Link2 size={16} aria-hidden="true" />Open LinkedIn profile
           </a>
@@ -351,6 +356,7 @@ function ColleagueDrafts({ embedded = false, initialUrl = "", sharedDraft }: {
           </details>}
           <details className="mt-3 text-sm">
             <summary className="cursor-pointer">Reviewed work history</summary>
+            {draft.history.length === 0 && <p className="mt-2 text-slate-600">No work history added.</p>}
             <ul className="mt-2 space-y-2">{draft.history.map((role, index) => <li key={index}>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <p className="font-medium">{role.title} · {role.company}</p>
@@ -362,7 +368,7 @@ function ColleagueDrafts({ embedded = false, initialUrl = "", sharedDraft }: {
           <div className="mt-4 flex flex-wrap gap-3">
             {(draft.canEdit ?? draft.invitationStatus === "draft") &&
               <button type="button" className="pilot-button-secondary" disabled={pending || positions.length > 0 || !!editing} onClick={() => editDraft(draft)}>Edit draft</button>}
-            <button type="button" className="pilot-button-secondary" disabled={pending || !!editing} onClick={() => void updateDraft(draft, "share")}>Share draft with members</button>
+            <button type="button" className="pilot-button-secondary" disabled={pending || !!editing || !draft.history.length} onClick={() => void updateDraft(draft, "share")}>Share draft with members</button>
             <button type="button" className="pilot-link text-sm" disabled={pending || !!editing} onClick={() => void updateDraft(draft, "remove")}>Delete private draft</button>
           </div>
         </li>)}

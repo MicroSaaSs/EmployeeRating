@@ -106,6 +106,25 @@ Local development runs through Vite and the local API. Production runs on two He
 4. Connect both apps to the GitHub repository and enable automatic deploys for the branches above. Push the release commit to `main-server` first. Confirm the API release and `/api/health`, then push the same commit to `main-client`. Confirm `/api/health` through the client origin as well.
 5. Generate private links with `heroku run --app e-prorate-api -- 'cd server && node dist/cli.js invite'`. Append `--operator` after `invite` inside the command for the operator's link. Before inviting the pilot cohort, use two test accounts to verify real LinkedIn sign-in, session persistence across an API restart, work history, overlap, anonymous ratings, reporting, moderation, and logout.
 
+### Admin app on Heroku
+
+The separate admin frontend uses the existing API and database. It shows daily account and rating activity, the support inbox, API 5xx responses, and operator actions. Error events contain the route template, status, and duration. Heroku router and dyno logs remain in Heroku.
+
+- Configure `e-prorate-admin` with `EPRORATE_HEROKU_ROLE=admin`, `ADMIN_APP_URL=https://e-prorate-admin-ac8ef411028d.herokuapp.com`, and `API_UPSTREAM_URL` matching the member client's API origin. Set the same `ADMIN_APP_URL` on `e-prorate-api`. Generate a separate 32-byte hex `ADMIN_PROXY_SECRET` shared by the admin and API apps.
+- Register `https://e-prorate-admin-ac8ef411028d.herokuapp.com/api/auth/linkedin/callback` on the existing LinkedIn app under **Auth → Authorized redirect URLs**. Keep the existing member callback. Login to the admin app requires an existing operator account.
+- Enable `http-router-no-log-query` on the admin app. Deploy the API first so migration `016_admin_operations.sql` is applied. The `prune` command removes API error and admin action records older than 90 days when run.
+
+### Import LinkedIn connections
+
+In **Connection imports**, load LinkedIn's `Connections.csv`. Upload saved profile PDFs together to match unique names or attach a PDF to one profile. Review the work history and choose **Prepare import**. Import one batch at a time with up to 100 profiles per batch. Connection email addresses and connection dates are ignored. Profiles without dated roles are saved as private drafts with no work history. [Export your LinkedIn connections](https://www.linkedin.com/help/learning/answer/a566336/)
+
+The screen can export the reviewed data as CSV or download a JSON migration file. The CLI validates that file by default. Add `--apply` to write private colleague drafts for the specified active operator. Retrying the same file uses the original batch IDs.
+
+```sh
+npm run pilot:admin --prefix server -- import-connections OPERATOR_UUID /absolute/path/to/linkedin-profile-import.json
+npm run pilot:admin --prefix server -- import-connections OPERATOR_UUID /absolute/path/to/linkedin-profile-import.json --apply
+```
+
 ## Deploy with the container
 
 1. Prepare an HTTPS origin and managed PostgreSQL database for each environment. Enable LinkedIn OpenID Connect and register `https://YOUR_DOMAIN/api/auth/linkedin/callback` on the corresponding LinkedIn app.
