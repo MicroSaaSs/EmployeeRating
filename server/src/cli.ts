@@ -1,9 +1,7 @@
-import { createInterface } from "node:readline/promises";
-import { Writable } from "node:stream";
 import { stat, readFile } from "node:fs/promises";
-import { adminPassword, adminUsername, setAdminCredentials } from "./auth/admin-password";
+import { syncAdminCredentials } from "./auth/admin-password";
 import { AdminService, connectionBatch } from "./admin.service";
-import { object, text } from "./pilot/inputs";
+import { object } from "./pilot/inputs";
 import { Database } from "./database/database";
 import { migrate } from "./database/migrate";
 import { linkCompanyName } from "./pilot/companies";
@@ -45,27 +43,6 @@ async function importConnections(operatorId: string, path: string, apply: boolea
   }
 }
 
-async function promptAdminPassword() {
-  if (!process.stdin.isTTY) throw new Error("Run this command from an interactive terminal to set the password.");
-  const silent = new Writable({ write(_chunk, _encoding, callback) { callback(); } });
-  const input = createInterface({ input: process.stdin, output: silent, terminal: true, historySize: 0 });
-  const abort = new AbortController();
-  input.on("SIGINT", () => abort.abort());
-  input.on("close", () => abort.abort());
-  try {
-    process.stdout.write("Admin password (15–256 characters): ");
-    const password = await input.question("", { signal: abort.signal });
-    process.stdout.write("\nConfirm password: ");
-    const confirm = await input.question("", { signal: abort.signal });
-    if (!adminPassword(password)) throw new Error("Use a password of 15–256 characters.");
-    if (password !== confirm) throw new Error("The passwords did not match.");
-    return password;
-  } finally {
-    input.close();
-    process.stdout.write("\n");
-  }
-}
-
 async function run() {
   const [action, value, secondValue, flag] = process.argv.slice(2);
   if (action === "import-connections") {
@@ -79,18 +56,13 @@ async function run() {
   try {
     if (action === "migrate") {
       await migrate(db);
+      if (process.env.ADMIN_APP_URL && !(await syncAdminCredentials(db))) {
+        console.log("Admin sign-in is disabled until valid ADMIN_USERNAME and ADMIN_PASSWORD are configured.");
+      }
       console.log("Migrations applied.");
     } else if (action === "invite" && (!value || value === "--operator")) {
       const invite = await operations.issueInvite(value ? "operator" : "participant", "operator-cli");
       console.log(invite.url);
-    } else if (action === "admin-create" && value && secondValue) {
-      if (!adminUsername(value)) throw new Error("Use a username of 3–64 letters, numbers, periods, underscores or hyphens.");
-      const id = await setAdminCredentials(db, { name: text(secondValue, "Display name", 1, 150) }, value, await promptAdminPassword());
-      console.log("Admin account created. Operator ID " + id);
-    } else if (action === "admin-password" && value && secondValue && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)) {
-      if (!adminUsername(secondValue)) throw new Error("Use a username of 3–64 letters, numbers, periods, underscores or hyphens.");
-      await setAdminCredentials(db, { id: value }, secondValue, await promptAdminPassword());
-      console.log("Admin credentials saved and previous admin sessions ended.");
     } else if (action === "remove-account" && value && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)) {
       const removed = await db.pool.query("DELETE FROM users WHERE id = $1", [value]);
       console.log(removed.rowCount ? "Account and associated data removed." : "Account not found.");
@@ -109,7 +81,7 @@ async function run() {
       });
       console.log("Expired authentication, rate-limit and operations records removed.");
     } else {
-      throw new Error("Usage: migrate | invite [--operator] | admin-create <username> <display-name> | admin-password <operator-id> <username> | remove-account <user-id> | link-company-name <canonical-name> <alias> | metrics | import-connections <operator-id> <file> [--apply] | prune");
+      throw new Error("Usage: migrate | invite [--operator] | remove-account <user-id> | link-company-name <canonical-name> <alias> | metrics | import-connections <operator-id> <file> [--apply] | prune");
     }
   } finally {
     await db.onApplicationShutdown();

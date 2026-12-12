@@ -6,7 +6,7 @@ const { Pool } = require("pg");
 const { AppModule } = require("../dist/app.module");
 const { configureApp } = require("../dist/main");
 const { AuthService, digest, newToken } = require("../dist/auth/auth.service");
-const { setAdminCredentials } = require("../dist/auth/admin-password");
+const { hashAdminPassword, syncAdminCredentials } = require("../dist/auth/admin-password");
 const { LinkedInService } = require("../dist/auth/linkedin.service");
 const { migrate } = require("../dist/database/migrate");
 const { Database } = require("../dist/database/database");
@@ -171,9 +171,14 @@ test("LinkedIn sign-up, invitation linking, private ratings and moderation", asy
     assert.equal((await api("/pilot/metrics", operatorMember)).status, 403);
     const username = "testoperator";
     const password = "A password used for integration tests";
-    await setAdminCredentials(db, operatorMember, username, password);
+    const salt = randomBytes(16);
+    await db.pool.query("INSERT INTO admin_credentials (user_id,username,password_salt,password_hash) VALUES ($1,$2,$3,$4)",
+      [operatorMember.id, username, salt, await hashAdminPassword("Legacy operator test password", salt)]);
+    Object.assign(process.env, { ADMIN_USERNAME: username, ADMIN_PASSWORD: password });
+    assert.equal(await syncAdminCredentials(db), true);
     const operatorLogin = await api("/auth/admin/login", { method: "POST", admin: true, body: { username, password } });
     assert.equal(operatorLogin.status, 200);
+    assert.equal(operatorLogin.json.user.id, operatorMember.id);
     const operator = { ...operatorLogin.json.user, cookie: cookieFrom(operatorLogin, "sid"), admin: true };
     assert.equal((await api("/moderation", alice)).status, 403);
     assert.equal((await api("/pilot/metrics", alice)).status, 403);

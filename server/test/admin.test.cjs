@@ -4,7 +4,7 @@ const { test } = require("node:test");
 const { Test } = require("@nestjs/testing");
 const { Pool } = require("pg");
 const { AppModule } = require("../dist/app.module");
-const { setAdminCredentials } = require("../dist/auth/admin-password");
+const { syncAdminCredentials } = require("../dist/auth/admin-password");
 const { LinkedInService } = require("../dist/auth/linkedin.service");
 const { Database } = require("../dist/database/database");
 const { migrate } = require("../dist/database/migrate");
@@ -61,13 +61,21 @@ test("password-only admin sign-in is isolated and imports are private and retrya
     }
     const username = "admin.test";
     const password = "A local-only test password";
-    const operatorId = await setAdminCredentials(db, { name: "Demo operator" }, username, password);
+    delete process.env.ADMIN_USERNAME;
+    delete process.env.ADMIN_PASSWORD;
     const passwordLogin = (client, input = { username, password }, origin) =>
       api(client, "/auth/admin/login", { method: "POST", body: input, origin });
 
     assert.equal((await api(admin, "/auth/linkedin/start", { method: "POST", body: {} })).status, 404);
     assert.equal((await api(admin, "/auth/linkedin/callback")).status, 404);
     assert.equal((await passwordLogin(member)).status, 404);
+    assert.equal((await passwordLogin(admin)).status, 503);
+    Object.assign(process.env, { ADMIN_USERNAME: username, ADMIN_PASSWORD: password });
+    assert.equal(await syncAdminCredentials(db), true);
+    const { rows: [operator] } = await db.pool.query(
+      "SELECT user_id AS id FROM admin_credentials WHERE managed_by_env AND enabled",
+    );
+    const operatorId = operator.id;
     assert.equal((await passwordLogin(admin, { username, password }, member.origin)).status, 403);
     const denied = await passwordLogin(admin, { username, password: "This password is wrong" });
     const unknown = await passwordLogin(admin, { username: "unknown", password });
@@ -113,14 +121,28 @@ test("password-only admin sign-in is isolated and imports are private and retrya
     const logged = await (await api(admin, "/admin/events?kind=admin_action", { cookie })).json();
     assert.ok(logged.events.some(event => event.route === "/api/admin/connection-imports/:id" && event.status === 200));
     assert.equal((await (await api(admin, "/admin/trends?days=7", { cookie })).json()).length, 7);
-    await setAdminCredentials(db, { id: operatorId }, username, "A rotated test password");
+    assert.equal(await syncAdminCredentials(db), true);
+    assert.equal((await api(admin, "/auth/session", { cookie })).status, 200, "A routine release keeps admin sessions active");
+    Object.assign(process.env, { ADMIN_USERNAME: "renamed.admin", ADMIN_PASSWORD: "A rotated test password" });
+    assert.equal(await syncAdminCredentials(db), true);
     assert.equal((await api(admin, "/auth/session", { cookie })).status, 204);
     assert.equal((await passwordLogin(admin)).status, 401);
-    const rotated = await passwordLogin(admin, { username, password: "A rotated test password" });
+    const rotated = await passwordLogin(admin, { username: "renamed.admin", password: "A rotated test password" });
     const newCookie = readCookie(rotated, "sid");
     assert.equal(rotated.status, 200);
+    assert.equal((await rotated.json()).user.id, operatorId, "Credential rotation preserves the operator and its imports");
     assert.equal((await api(admin, "/auth/logout", { method: "POST", cookie: newCookie })).status, 204);
     assert.equal((await api(admin, "/auth/session", { cookie: newCookie })).status, 204);
+    const beforeDisable = await passwordLogin(admin, { username: "renamed.admin", password: "A rotated test password" });
+    const revokeCookie = readCookie(beforeDisable, "sid");
+    assert.ok(revokeCookie);
+    delete process.env.ADMIN_PASSWORD;
+    assert.equal(await syncAdminCredentials(db), false);
+    assert.equal((await api(admin, "/auth/session", { cookie: revokeCookie })).status, 204);
+    assert.equal((await passwordLogin(admin)).status, 503);
+    process.env.ADMIN_PASSWORD = "A rotated test password";
+    assert.equal(await syncAdminCredentials(db), true);
+    assert.equal((await api(admin, "/auth/session", { cookie: revokeCookie })).status, 204);
   } finally {
     await app?.close();
     await pool.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE");

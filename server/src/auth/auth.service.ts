@@ -1,8 +1,8 @@
-import { BadRequestException, ForbiddenException, Injectable, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Request } from "express";
 import { Database } from "../database/database";
-import { adminPassword, adminUsername, hashAdminPassword } from "./admin-password";
+import { adminCredentialsFromEnvironment, adminPassword, adminUsername, hashAdminPassword } from "./admin-password";
 import { LinkedInService } from "./linkedin.service";
 
 export const sessionHours = 24 * 7;
@@ -110,6 +110,8 @@ export class AuthService {
   }
 
   async adminLogin(usernameInput: unknown, password: unknown, ip: string, previousSession: unknown) {
+    const configured = adminCredentialsFromEnvironment();
+    if (!configured) throw new ServiceUnavailableException("Admin sign-in is unavailable. Set ADMIN_USERNAME and ADMIN_PASSWORD on the API.");
     const invalid = () => new UnauthorizedException("Incorrect username or password.");
     await this.db.limit("admin-login-ip:" + digest(ip), 24);
     const username = adminUsername(usernameInput);
@@ -117,10 +119,10 @@ export class AuthService {
     await this.db.limit("admin-login-name:" + digest(username), 10);
 
     const { rows: [credentials] } = await this.db.pool.query<{ user_id: string; password_salt: Buffer; password_hash: Buffer }>(
-      "SELECT user_id, password_salt, password_hash FROM admin_credentials WHERE username=$1", [username],
+      "SELECT user_id, password_salt, password_hash FROM admin_credentials WHERE username=$1 AND managed_by_env AND enabled", [username],
     );
     const hash = await hashAdminPassword(password, credentials?.password_salt ?? unknownUserSalt);
-    if (!credentials || !timingSafeEqual(hash, credentials.password_hash)) throw invalid();
+    if (!credentials || username !== configured.username || !timingSafeEqual(hash, credentials.password_hash)) throw invalid();
 
     return this.db.transaction(async client => {
       const { rows: [user] } = await client.query<SessionUser>(
@@ -132,7 +134,7 @@ export class AuthService {
       const created = await client.query(
         `INSERT INTO sessions (digest, user_id, expires_at, admin)
          SELECT $1,user_id,now() + $2 * interval '1 hour',true FROM admin_credentials
-         WHERE user_id=$3 AND username=$4 AND password_salt=$5 AND password_hash=$6`,
+         WHERE user_id=$3 AND username=$4 AND password_salt=$5 AND password_hash=$6 AND managed_by_env AND enabled`,
         [digest(session), adminSessionHours, user.id, username, credentials.password_salt, credentials.password_hash],
       );
       if (!created.rowCount) throw invalid();
@@ -147,10 +149,15 @@ export class AuthService {
   async sessionUser(req: Request): Promise<SessionUser | undefined> {
     const session = req.cookies?.sid;
     if (!isToken(session)) return undefined;
+    const admin = req.res?.locals.admin === true;
+    const configured = admin ? adminCredentialsFromEnvironment() : undefined;
+    if (admin && !configured) return undefined;
     const { rows } = await this.db.pool.query<Pick<SessionUser, "id" | "name" | "role"> & { avatarUrl: string | null }>(
       `SELECT u.id, u.name, u.role, u.avatar_url AS "avatarUrl" FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.digest = $1 AND s.expires_at > now() AND u.suspended_at IS NULL AND s.admin = $2
-         AND (NOT s.admin OR (u.role = 'operator' AND EXISTS (SELECT 1 FROM admin_credentials a WHERE a.user_id=u.id)))`, [digest(session), req.res?.locals.admin === true],
+         AND (NOT s.admin OR (u.role = 'operator' AND EXISTS (
+           SELECT 1 FROM admin_credentials a WHERE a.user_id=u.id AND a.managed_by_env AND a.enabled AND a.username=$3
+         )))`, [digest(session), admin, configured?.username ?? null],
     );
     const user = rows[0];
     if (!user) return undefined;
