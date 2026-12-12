@@ -24,7 +24,7 @@ export function connectionBatch(value: unknown) {
 }
 
 type EventKind = "error" | "admin_action";
-type BatchResult = { submitted: number; imported: number; createdAt: Date };
+type BatchResult = { submitted: number; imported: number; enriched: number; createdAt: Date };
 
 @Injectable()
 export class AdminService {
@@ -33,6 +33,11 @@ export class AdminService {
   async importConnections(operatorId: string, batchId: string, entries: ReturnType<typeof connectionBatch>, source: "PUT" | "CLI" = "PUT") {
     const started = performance.now();
     const digest = createHash("sha256").update(JSON.stringify(entries)).digest("hex");
+    const profiles = new Map<string, (typeof entries)[number]>();
+    for (const entry of entries) {
+      const earlier = profiles.get(entry.linkedinProfileUrl);
+      if (!earlier || (!earlier.history.length && entry.history.length)) profiles.set(entry.linkedinProfileUrl, entry);
+    }
     return this.db.transaction(async client => {
       const operator = await client.query(
         "SELECT 1 FROM users WHERE id=$1 AND role='operator' AND suspended_at IS NULL FOR NO KEY UPDATE", [operatorId],
@@ -42,39 +47,57 @@ export class AdminService {
       const { rows: [batch] } = await client.query<BatchResult>(
         `INSERT INTO connection_import_batches (id, operator_id, input_digest, submitted, imported)
          VALUES ($1,$2,$3,$4,0) ON CONFLICT (id) DO NOTHING
-         RETURNING submitted, imported, created_at AS "createdAt"`, [batchId, operatorId, digest, entries.length],
+         RETURNING submitted, imported, enriched, created_at AS "createdAt"`, [batchId, operatorId, digest, entries.length],
       );
       if (!batch) {
         const { rows: [previous] } = await client.query<BatchResult>(
-          `SELECT submitted, imported, created_at AS "createdAt" FROM connection_import_batches
+          `SELECT submitted, imported, enriched, created_at AS "createdAt" FROM connection_import_batches
            WHERE id=$1 AND operator_id=$2 AND input_digest=$3`, [batchId, operatorId, digest],
         );
         if (!previous) throw new ConflictException("This batch ID already belongs to a different import.");
         return previous;
       }
 
-      const insert = await client.query(
-        `INSERT INTO colleague_drafts (owner_id, linkedin_profile_url, name, history, imported_company, imported_title)
-         SELECT $1, entry."linkedinProfileUrl", entry.name, entry.history, entry.company, entry.title
-         FROM jsonb_to_recordset($2::jsonb) AS entry("linkedinProfileUrl" text, name text, history jsonb, company text, title text)
-         WHERE NOT EXISTS (SELECT 1 FROM users WHERE linkedin_profile_url=entry."linkedinProfileUrl")
-           AND NOT EXISTS (SELECT 1 FROM colleague_profiles WHERE linkedin_profile_url=entry."linkedinProfileUrl" AND shared)
-         ON CONFLICT (owner_id, linkedin_profile_url) DO NOTHING`, [operatorId, JSON.stringify(entries)],
+      const { rows: [counts] } = await client.query<Pick<BatchResult, "imported" | "enriched">>(
+        `WITH candidates AS (
+           SELECT entry.* FROM jsonb_to_recordset($2::jsonb)
+             AS entry("linkedinProfileUrl" text, name text, history jsonb, company text, title text)
+           WHERE NOT EXISTS (SELECT 1 FROM users WHERE linkedin_profile_url=entry."linkedinProfileUrl")
+             AND NOT EXISTS (SELECT 1 FROM colleague_profiles WHERE linkedin_profile_url=entry."linkedinProfileUrl" AND shared)
+         ), histories_added AS (
+           UPDATE colleague_drafts draft SET history=candidate.history, updated_at=now()
+           FROM candidates candidate
+           WHERE draft.owner_id=$1 AND draft.linkedin_profile_url=candidate."linkedinProfileUrl"
+             AND draft.history='[]'::jsonb AND candidate.history<>'[]'::jsonb
+             AND draft.invitation_requested_at IS NULL AND draft.invitation_id IS NULL
+           RETURNING draft.id
+         ), new_drafts AS (
+           INSERT INTO colleague_drafts (owner_id, linkedin_profile_url, name, history, imported_company, imported_title)
+           SELECT $1, candidate."linkedinProfileUrl", candidate.name, candidate.history, candidate.company, candidate.title
+           FROM candidates candidate
+           WHERE NOT EXISTS (SELECT 1 FROM colleague_drafts
+             WHERE owner_id=$1 AND linkedin_profile_url=candidate."linkedinProfileUrl")
+           ON CONFLICT (owner_id, linkedin_profile_url) DO NOTHING
+           RETURNING id
+         )
+         SELECT (SELECT count(*)::integer FROM new_drafts) AS imported,
+           (SELECT count(*)::integer FROM histories_added) AS enriched`, [operatorId, JSON.stringify([...profiles.values()])],
       );
-      const imported = insert.rowCount ?? 0;
-      await client.query("UPDATE connection_import_batches SET imported=$2 WHERE id=$1", [batchId, imported]);
+      await client.query(
+        "UPDATE connection_import_batches SET imported=$2,enriched=$3 WHERE id=$1", [batchId, counts.imported, counts.enriched],
+      );
       await client.query(
         `INSERT INTO operations_events (kind, actor_id, route, method, status, duration_ms)
          VALUES ('admin_action', $1, '/api/admin/connection-imports/:id', $2, 200, $3)`,
         [operatorId, source, Math.round(performance.now() - started)],
       );
-      return { ...batch, imported };
+      return { ...batch, ...counts };
     });
   }
 
   async importHistory(operatorId: string) {
     const { rows } = await this.db.pool.query(
-      `SELECT id, submitted, imported, created_at AS "createdAt" FROM connection_import_batches
+      `SELECT id, submitted, imported, enriched, created_at AS "createdAt" FROM connection_import_batches
        WHERE operator_id=$1 ORDER BY created_at DESC,id DESC LIMIT 30`, [operatorId],
     );
     return rows;

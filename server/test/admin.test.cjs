@@ -118,6 +118,34 @@ test("password-only admin sign-in is isolated and imports are private and retrya
     assert.equal(draft.importedCompany, "Example company");
     assert.deepEqual(draft.history, []);
     assert.deepEqual(draft.overlappingRoleIndexes, []);
+    const history = [
+      { company: "Example company", title: "Analyst", start: "2021-01-10", end: null },
+      { company: "Earlier company", title: "Researcher", start: "2018-05-01", end: "2020-12-31" },
+    ];
+    const historyBatch = "/admin/connection-imports/" + randomUUID();
+    const moreEntries = [
+      entry,
+      { ...entry, name: "Alternate profile spelling", history },
+      { ...entry, name: "Another connection", linkedinProfileUrl: "https://www.linkedin.com/in/another-connection/" },
+    ];
+    const historyResponse = await send(historyBatch, moreEntries);
+    assert.equal(historyResponse.status, 200, historyResponse.status === 200 ? undefined : await historyResponse.text());
+    const historyResult = await historyResponse.json();
+    assert.equal(historyResult.submitted, 3);
+    assert.equal(historyResult.imported, 1);
+    assert.equal(historyResult.enriched, 1);
+    assert.deepEqual(await (await send(historyBatch, moreEntries)).json(), historyResult);
+    const attemptedOverwrite = await (await send("/admin/connection-imports/" + randomUUID(),
+      [{ ...entry, history: [{ ...history[0], title: "Unreviewed title" }] }])).json();
+    assert.equal(attemptedOverwrite.imported, 0);
+    assert.equal(attemptedOverwrite.enriched, 0);
+    const storedDrafts = await (await api(admin, "/colleague-drafts", { cookie })).json();
+    const updated = storedDrafts.find(item => item.id === draft.id);
+    assert.equal(updated.name, entry.name);
+    assert.deepEqual(updated.history, history);
+    assert.equal(storedDrafts.length, 2);
+    const batchHistory = await (await api(admin, "/admin/connection-imports", { cookie })).json();
+    assert.equal(batchHistory.find(item => item.id === historyBatch.split("/").at(-1)).enriched, 1);
     const logged = await (await api(admin, "/admin/events?kind=admin_action", { cookie })).json();
     assert.ok(logged.events.some(event => event.route === "/api/admin/connection-imports/:id" && event.status === 200));
     assert.equal((await (await api(admin, "/admin/trends?days=7", { cookie })).json()).length, 7);

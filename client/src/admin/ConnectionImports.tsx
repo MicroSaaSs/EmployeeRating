@@ -3,8 +3,16 @@ import { FileUp, Download, Check } from "lucide-react";
 import { message, send, useResource } from "../utils/api";
 import { formatConnections, parseConnections, partitionConnections, validRole, type Connection, type ImportRole } from "./connections";
 
-type BatchResult = { id: string; submitted: number; imported: number; createdAt: string };
+type BatchResult = { id: string; submitted: number; imported: number; enriched?: number; createdAt: string };
 type PreparedBatch = { id: string; entries: Connection[]; result?: BatchResult };
+
+function importSummary({ imported, enriched = 0, submitted }: BatchResult) {
+  return [
+    `${imported} created`,
+    ...(enriched ? [`${enriched} histories added`] : []),
+    `${submitted - imported - enriched} skipped`,
+  ].join(", ");
+}
 
 function download(name: string, content: string, type: string) {
   const href = URL.createObjectURL(new Blob([content], { type }));
@@ -94,7 +102,10 @@ export default function ConnectionImports() {
   const [error, setError] = useState("");
   const [pdfProgress, setPdfProgress] = useState("");
   const [batches, setBatches] = useState<PreparedBatch[]>([]);
-  const selected = entries.filter(entry => !excluded.has(entry.linkedinProfileUrl));
+  const [includeWithoutHistory, setIncludeWithoutHistory] = useState(false);
+  const selected = entries.filter(entry => !excluded.has(entry.linkedinProfileUrl) && (includeWithoutHistory || entry.history.length > 0));
+  const historiesPresent = entries.some(entry => entry.history.length);
+
   const invalid = selected.filter(entry => entry.history.length > 50 || entry.history.some(role => !validRole(role))).length;
   const matches = entries.filter(entry => (entry.name + " " + entry.company).toLowerCase().includes(search.trim().toLowerCase()));
   const batch = batches.find(item => !item.result);
@@ -106,6 +117,7 @@ export default function ConnectionImports() {
       if (file.size > 10_000_000) throw new Error("Choose a CSV under 10 MB.");
       const parsed = parseConnections(await file.text());
       setEntries(parsed.entries);
+      setIncludeWithoutHistory(false);
       setPdfProgress("");
       setSkipped(parsed.skipped);
       setExcluded(new Set());
@@ -184,7 +196,7 @@ export default function ConnectionImports() {
   return <div className="mt-6 space-y-5">
     <section className="pilot-card space-y-4">
       <div><h2 className="text-xl font-semibold">Import LinkedIn connections</h2>
-        <p className="mt-1 text-sm text-slate-600">Start with Connections.csv. Add saved profile PDFs where you have work history to import. <a className="pilot-link" href="https://www.linkedin.com/help/learning/answer/a566336/" target="_blank" rel="noreferrer">Get your LinkedIn Connections export</a>.</p>
+        <p className="mt-1 text-sm text-slate-600">Connections.csv lists a company and title for each connection. Upload saved profile PDFs to add roles with employment dates. <a className="pilot-link" href="https://www.linkedin.com/help/learning/answer/a566336/" target="_blank" rel="noreferrer">Get your LinkedIn Connections export</a>.</p>
       </div>
       <label className="block text-sm font-medium">Connections CSV
         <input type="file" accept=".csv,text/csv" className="pilot-field mt-1" disabled={busy || Boolean(batches.length)}
@@ -204,7 +216,7 @@ export default function ConnectionImports() {
         <p className="text-sm text-slate-600">PDFs are paired by name when there is one matching connection. Attach a PDF to an individual profile to choose the match yourself.</p>
         {pdfProgress && <p role="status" className="text-sm font-medium">{pdfProgress}</p>}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm font-semibold">{selected.length} of {entries.length} selected</p>
+          <p className="text-sm font-semibold">{selected.length} of {entries.length} profiles in this import</p>
           <label className="text-sm">Filter profiles
             <input value={search} className="pilot-field ml-2 w-auto" type="search" disabled={busy} onChange={event => { setSearch(event.target.value); setPage(0); }} />
           </label>
@@ -233,16 +245,24 @@ export default function ConnectionImports() {
             <button className="pilot-button-secondary" disabled={busy || (page + 1) * 10 >= matches.length} onClick={() => setPage(page + 1)}>Next</button>
           </div>
         </div>
+        <label className="flex items-start gap-2.5 text-sm">
+          <input className="mt-1" type="checkbox" checked={includeWithoutHistory} disabled={busy}
+            onChange={event => setIncludeWithoutHistory(event.target.checked)} />
+          Include profiles without dated work history
+        </label>
+        {!historiesPresent && !includeWithoutHistory && <p className="text-sm text-slate-600" role="status">
+          Upload profile PDFs or add roles to prepare a work history import.
+        </p>}
         {invalid > 0 && <p className="text-sm text-red-800" role="status">Check the work history for {invalid} selected {invalid === 1 ? "profile" : "profiles"}.</p>}
         <button className="pilot-button" disabled={!selected.length || busy || invalid > 0} onClick={prepare}>Prepare import</button>
       </>}
       {batches.length > 0 && <div className="space-y-3 border-t border-border pt-4">
         <h3 className="font-semibold">{selected.length} selected profiles · {batches.length} {batches.length === 1 ? "batch" : "batches"}</h3>
-        <p className="text-sm text-slate-600">Imports save private colleague drafts under your account. Existing profiles and your saved drafts are skipped.</p>
+        <p className="text-sm text-slate-600">This saves private drafts and adds dated roles to your existing drafts with empty work history. Existing dated roles are kept.</p>
         <ul className="space-y-1 text-sm" aria-live="polite">
           {batches.map(({ id, entries, result }, index) => <li key={id} className="flex items-center gap-2">
             {result && <Check size={16} aria-hidden="true" />}
-            Batch {index + 1} · {entries.length} profiles{result ? ` · ${result.imported} saved, ${result.submitted - result.imported} skipped` : ""}
+            Batch {index + 1} · {entries.length} profiles{result ? ` · ${importSummary(result)}` : ""}
           </li>)}
         </ul>
         <div className="flex flex-wrap gap-2">
@@ -272,7 +292,7 @@ export default function ConnectionImports() {
       {Boolean(history.data?.length) && <ul className="mt-2 divide-y divide-border">
         {history.data?.map(item => <li className="flex flex-wrap justify-between gap-2 py-3 text-sm" key={item.id}>
           <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
-          <span>{item.imported} saved · {item.submitted - item.imported} skipped</span>
+          <span>{importSummary(item)}</span>
         </li>)}
       </ul>}
     </section>

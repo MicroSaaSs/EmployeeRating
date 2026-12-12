@@ -125,7 +125,7 @@ The API release automatically provisions the operator, or adopts an existing ope
 
 ### Import LinkedIn connections
 
-In **Connection imports**, load LinkedIn's `Connections.csv`. Upload saved profile PDFs together to match unique names or attach a PDF to one profile. Review the work history and choose **Prepare import**. Import one batch at a time with up to 100 profiles per batch. Connection email addresses and connection dates are ignored. Profiles without dated roles are saved as private drafts with no work history. [Export your LinkedIn connections](https://www.linkedin.com/help/learning/answer/a566336/)
+In **Connection imports**, load LinkedIn's `Connections.csv`. It contains company and title fields without employment dates. Upload saved profile PDFs together to match unique names or attach a PDF to one profile. Review the extracted roles before importing. The importer selects profiles with dated roles by default and fills the work history of your matching private drafts that have no roles or invitation. Turn on **Include profiles without dated work history** to import connection records as private drafts. Each batch holds up to 100 profiles. [Export your LinkedIn connections](https://www.linkedin.com/help/learning/answer/a566336/)
 
 The screen can export the reviewed data as CSV or download a JSON migration file. The CLI validates that file by default. Add `--apply` to write private colleague drafts for the specified active operator. Retrying the same file uses the original batch IDs.
 
